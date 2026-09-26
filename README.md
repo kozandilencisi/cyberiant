@@ -1,5 +1,24 @@
 # login-register-manage
 
+A cybersecurity-analyst toolkit for Claude Code: security subagents, a Burp Suite skill,
+a full authorized bug-bounty methodology, a live threat-intel feed, a hosted planning
+workbench, and a local runner that executes tools on your Kali box.
+
+## Quick start — local runner (real execution, on Kali)
+
+```bash
+cd local-workbench
+cp .env.example .env          # add your ANTHROPIC_API_KEY
+./run.sh                       # sets up a venv, installs deps, serves http://127.0.0.1:2000
+```
+
+Open `http://127.0.0.1:2000`, enter a target you are **authorized** to test, confirm
+authorization, then run tools and click **Analyze with Claude**. Details and the safety
+model are in [`local-workbench/README.md`](local-workbench/README.md).
+
+Hosted planning workbench (no execution, plans + prompts only): open the Analyst Workbench
+artifact link from the chat that created it.
+
 ## Cybersecurity analyst agent for Claude Code
 
 `.claude/` contains a cybersecurity analyst agent and supporting tools, vendored from the
