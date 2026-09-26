@@ -312,12 +312,21 @@ def build_kb():
         for root in [os.path.join(HERE, ".claude", "skills"), os.path.join(HERE, "knowledge")]:
             for dp, _, files in os.walk(root):
                 for f in files:
-                    if not f.endswith(".md"):
+                    if not f.lower().endswith((".md", ".markdown", ".txt", ".rst")):
                         continue
                     fp = os.path.join(dp, f)
+                    try:
+                        if os.path.getsize(fp) > 2_000_000:   # skip pathologically large single files
+                            continue
+                    except Exception:
+                        pass
                     rel = os.path.relpath(fp, HERE)
                     try:
-                        for title, body in _chunk_md(open(fp, encoding="utf-8").read()):
+                        text = open(fp, encoding="utf-8", errors="ignore").read()
+                        chunks = _chunk_md(text)
+                        if not chunks:  # plain text with no headings -> chunk by size
+                            chunks = [(os.path.basename(fp), text[i:i + 1800]) for i in range(0, min(len(text), 60000), 1800)]
+                        for title, body in chunks:
                             _db.execute("INSERT INTO kb (source,title,body) VALUES (?,?,?)", (rel, title, body)); n += 1
                     except Exception:
                         pass
