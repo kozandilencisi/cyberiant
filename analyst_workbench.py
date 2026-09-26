@@ -45,6 +45,43 @@ STATE = {
     "model": os.environ.get("ANTHROPIC_MODEL", "claude-opus-5"),
 }
 
+# Persist the API key/model locally so it is remembered next time.
+CONFIG_DIR = os.environ.get("WORKBENCH_CONFIG_DIR", os.path.join(os.path.expanduser("~"), ".analyst_workbench"))
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+
+def load_config():
+    try:
+        d = json.load(open(CONFIG_PATH, encoding="utf-8"))
+        if d.get("api_key") and not STATE["api_key"]:
+            STATE["api_key"] = d["api_key"]
+        if d.get("model"):
+            STATE["model"] = d["model"]
+    except Exception:
+        pass
+
+def save_config():
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        try:
+            os.chmod(CONFIG_DIR, 0o700)
+        except Exception:
+            pass
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump({"api_key": STATE["api_key"], "model": STATE["model"]}, f)
+        try:
+            os.chmod(CONFIG_PATH, 0o600)
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+def forget_config():
+    try:
+        os.remove(CONFIG_PATH)
+    except Exception:
+        pass
+
 # ---------------------------------------------------------------- helpers
 def host_of(t):
     t = (t or "").strip()
@@ -424,6 +461,72 @@ def agent_run(goal, emit):
         messages.append({"role": "user", "content": results})
     emit("done", "step cap reached (%d)" % AGENT_MAX_STEPS)
 
+# ---------------------------------------------------------------- one-click full sweep
+def _extract_json(raw):
+    try:
+        return json.loads(raw)
+    except Exception:
+        pass
+    i, j = raw.find("{"), raw.rfind("}")
+    if i >= 0 and j > i:
+        try:
+            return json.loads(raw[i:j + 1])
+        except Exception:
+            return None
+    return None
+
+def analyze_and_record(text, emit):
+    prompt = (
+        "Target: %s\n%s\n\nCombined output from a full automated sweep of the AUTHORIZED target:\n\n%s\n\n"
+        "You are a senior bug-bounty hunter. Analyze everything above and return ONLY a JSON object with two keys:\n"
+        '{"summary": "<markdown: attack-surface overview; WHERE TO PROCEED next, prioritized; any weak points, '
+        'information leaks, exposed data/files, or databases observed; and the specific tool/Burp workflow for each next step>", '
+        '"findings": [{"title","vuln_class","severity","cvss","location","evidence","remediation"}]}\n'
+        "Only include findings actually supported by the output. Keep everything non-destructive and authorized; "
+        "recommend confirmation steps, not exploitation that harms the target or its users."
+    ) % (STATE["target"], kb_context(text[:2000]), text)
+    resp = get_client().messages.create(
+        model=STATE["model"], max_tokens=8000, system=SYS_ANALYST,
+        thinking={"type": "adaptive"}, messages=[{"role": "user", "content": prompt}])
+    raw = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    obj = _extract_json(raw)
+    if obj:
+        for f in obj.get("findings", []):
+            try:
+                fid = add_finding(f)
+                emit("finding", {"id": fid, **f})
+            except Exception:
+                pass
+        return obj.get("summary", raw)
+    return raw
+
+def sweep(emit):
+    combined = []
+    for group in ("Recon", "Scan", "Injection"):
+        emit("line", "== %s ==" % group)
+        for name, spec in TOOLS.items():
+            if spec["group"] != group:
+                continue
+            if not shutil.which(spec["bin"]):
+                emit("line", "  · skip %s (not installed)" % name)
+                continue
+            if spec["intrusive"] and not STATE["intrusive"]:
+                emit("line", "  · skip %s (enable intrusive to run)" % name)
+                continue
+            emit("tool", name)
+            out, _ = run_tool_capture(name, AGENT_TOOL_TIMEOUT)
+            emit("line", out[:1200])
+            combined.append("### %s\n%s" % (name, out[:6000]))
+    if not combined:
+        emit("line", "No tools were available to run. Install the recon/scan tools (see install_tools.sh) and enable intrusive testing.")
+    emit("line", "== analyzing all results with Claude … ==")
+    try:
+        summary = analyze_and_record("\n\n".join(combined)[:150000] or "(no tool output)", emit)
+        emit("summary", summary)
+    except Exception as e:
+        emit("error", "analysis failed: %s" % e)
+    emit("done", "sweep complete")
+
 # ---------------------------------------------------------------- reports
 def report_md():
     fs = list_findings()
@@ -496,7 +599,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/status":
             self._json({"target": STATE["target"], "authorized": STATE["authorized"], "intrusive": STATE["intrusive"],
                         "model": STATE["model"], "claude_key": bool(STATE["api_key"]), "tools": tools_status(),
-                        "kb_count": self._kb_count(), "missions": list(MISSIONS.keys())})
+                        "kb_count": self._kb_count(), "missions": list(MISSIONS.keys()),
+                        "remembered": os.path.exists(CONFIG_PATH)})
         elif path == "/api/findings":
             self._json({"findings": list_findings()})
         elif path == "/api/payloads":
@@ -518,7 +622,12 @@ class Handler(BaseHTTPRequestHandler):
             d = self._body(); STATE["api_key"] = (d.get("key") or "").strip()
             if d.get("model"):
                 STATE["model"] = d["model"].strip()
-            self._json({"ok": True, "claude_key": bool(STATE["api_key"]), "model": STATE["model"]})
+            remembered = False
+            if d.get("remember", True) and STATE["api_key"]:
+                remembered = save_config()
+            elif not d.get("remember", True):
+                forget_config()
+            self._json({"ok": True, "claude_key": bool(STATE["api_key"]), "model": STATE["model"], "remembered": remembered})
         elif path == "/api/authorize":
             d = self._body(); target = (d.get("target") or "").strip()
             if not target or not d.get("confirm"):
@@ -544,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
             self._analyze()
         elif path == "/api/agent":
             self._agent_stream()
+        elif path == "/api/sweep":
+            self._sweep_stream()
         else:
             self._json({"error": "not found"}, 404)
 
@@ -611,6 +722,22 @@ class Handler(BaseHTTPRequestHandler):
             fuzz(d.get("template", ""), d.get("cls", "sqli"), d.get("method", "GET"), self._emit)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def _sweep_stream(self):
+        if not STATE["authorized"]:
+            return self._json({"error": "Authorize a target first."}, 403)
+        if not STATE["api_key"]:
+            return self._json({"error": "No Anthropic API key set (paste it in the Claude box)."}, 400)
+        self._sse_open()
+        try:
+            sweep(self._emit)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            try:
+                self._emit("error", str(e))
+            except Exception:
+                pass
 
     def _analyze(self):
         d = self._body(); ctx = (d.get("context") or "").strip()
@@ -696,7 +823,8 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{text-align:left
   <input type=password id=apikey placeholder="Anthropic API key (sk-ant-…) — memory only" autocomplete=off>
   <input type=text id=model placeholder=model style="max-width:160px;flex:0 0 auto">
   <button class=btn id=key-btn>Save key</button>
-</div><div class=status>Key: <a href="https://console.anthropic.com/settings/keys" target=_blank rel=noopener>console.anthropic.com/settings/keys</a> · kept in memory, never written to disk.</div></div>
+  <label class=cb style="flex:0 0 auto"><input type=checkbox id=remember checked> remember</label>
+</div><div class=status>Key: <a href="https://console.anthropic.com/settings/keys" target=_blank rel=noopener>console.anthropic.com/settings/keys</a> · with "remember" on it is saved to ~/.analyst_workbench/config.json (chmod 600) so it loads next time.</div></div>
 
 <div class=bar><div class=row>
   <input type=text id=target placeholder="https://app.example.com — a target you are authorized to test" autocomplete=off spellcheck=false>
@@ -725,13 +853,28 @@ function loadStatus(cb){fetch('/api/status').then(function(r){return r.json()}).
 function view(){return $('#view')}
 function renderView(){var v=view();v.innerHTML='';({agent:aView,manual:mView,probe:pView,payloads:plView,findings:fView,kb:kView}[S.tab])(v)}
 
-function aView(v){var p=el('div','panel');p.appendChild(el('div','grp','AUTONOMOUS AGENT'));
+function aView(v){var p=el('div','panel');
+  p.appendChild(el('div','grp','ONE-CLICK FULL SWEEP'));
+  var sw=el('div','actions');var sb=el('button','btn','▶ Run full sweep — dig everything');sb.id='sweep-btn';sb.onclick=runSweep;sw.appendChild(sb);p.appendChild(sw);
+  p.appendChild(el('div','status','Runs every installed recon → scan → injection tool against the authorized target, then Claude analyses all of it and tells you where to proceed, plus any weak points, leaks, exposed data or databases. Comprehensive but non-destructive and rate-limited. Enable "intrusive" for scan/injection tools.'));
+  var sres=el('div','analysis');sres.id='sweep-summary';sres.hidden=true;p.appendChild(sres);
+  p.appendChild(el('div','grp','AUTONOMOUS AGENT'));
   var ms=el('div','mission');[['full','Full assessment'],['recon','Recon'],['auth','Auth & access control'],['injection','Injection'],['api','API / GraphQL']].forEach(function(m){var b=el('button','btn ghost sm',m[1]);b.onclick=function(){runAgent(m[0])};ms.appendChild(b)});p.appendChild(ms);
   var ta=el('textarea');ta.id='goal';ta.placeholder='Custom goal (optional) — or click a mission above.';p.appendChild(ta);
   var act=el('div','actions');var run=el('button','btn','▶ Run agent');run.id='agent-run';run.onclick=function(){runAgent(null)};act.appendChild(run);p.appendChild(act);
   p.appendChild(el('div','status','The agent uses tools + web search + the knowledge base + scope-locked probes, records findings, then stops. Non-destructive, scope-locked.'));
   var con=el('div','con');con.id='agent-con';con.innerHTML='<span class=meta>Agent transcript appears here.</span>';p.appendChild(con);
   if(!S.authorized)p.appendChild(el('div','note','<b>Authorize a target first</b> to run the agent.'));v.appendChild(p)}
+function runSweep(){if(!S.authorized){alert('Authorize a target first.');return}if(!S.status.claude_key){alert('Save your Anthropic API key first.');return}
+  var con=$('#agent-con');con.innerHTML='';var sb=$('#sweep-btn');sb.disabled=true;var sres=$('#sweep-summary');sres.hidden=false;sres.textContent='Running full sweep…';
+  sse('/api/sweep',{},function(ev){var c=$('#agent-con');
+    if(ev.type==='line')c.appendChild(el('div','meta',esc(String(ev.data).slice(0,1200))));
+    else if(ev.type==='tool')c.appendChild(el('div','tool','⚙ '+esc(ev.data)));
+    else if(ev.type==='finding')c.appendChild(el('div','find','✓ '+esc(ev.data.title)+' ['+esc(ev.data.severity)+']'));
+    else if(ev.type==='summary')$('#sweep-summary').textContent=ev.data;
+    else if(ev.type==='error')c.appendChild(el('div','meta','[error] '+esc(ev.data)));
+    else if(ev.type==='done')c.appendChild(el('div','meta','— '+esc(ev.data||'done')+' —'));
+    c.scrollTop=c.scrollHeight;},function(){$('#sweep-btn').disabled=false})}
 function runAgent(mission){if(!S.authorized){alert('Authorize a target first.');return}if(!S.status.claude_key){alert('Save your Anthropic API key first.');return}
   var con=$('#agent-con');con.innerHTML='';var run=$('#agent-run');run.disabled=true;
   sse('/api/agent',{goal:$('#goal').value,mission:mission},function(ev){var c=$('#agent-con');
@@ -797,7 +940,7 @@ function sse(url,body,onev,ondone){fetch(url,{method:'POST',headers:{'Content-Ty
     parts.forEach(function(blk){var line=blk.split('\n').filter(function(l){return l.indexOf('data:')===0}).map(function(l){return l.slice(5).trim()}).join('');if(!line)return;try{onev(JSON.parse(line))}catch(e){}});return pump()})}
   return pump()}).catch(function(e){onev({type:'error',data:String(e)});if(ondone)ondone()})}
 
-$('#key-btn').onclick=function(){fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:$('#apikey').value,model:$('#model').value})}).then(function(r){return r.json()}).then(function(){$('#apikey').value='';loadStatus(renderView)})};
+$('#key-btn').onclick=function(){fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:$('#apikey').value,model:$('#model').value,remember:$('#remember').checked})}).then(function(r){return r.json()}).then(function(){$('#apikey').value='';loadStatus(renderView)})};
 $('#auth-btn').onclick=function(){fetch('/api/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target:$('#target').value,confirm:$('#confirm').checked,intrusive:$('#intrusive').checked})}).then(function(r){return r.json()}).then(function(d){if(!d.ok){alert(d.error||'Authorization failed');return}loadStatus(renderView)})};
 $('#deauth-btn').onclick=function(){fetch('/api/deauthorize',{method:'POST'}).then(function(){loadStatus(renderView)})};
 renderTabs();loadStatus(renderView);
@@ -813,6 +956,9 @@ def _kb_empty():
 
 
 def main():
+    load_config()
+    if STATE["api_key"]:
+        print("Loaded saved API key from %s" % CONFIG_PATH)
     if _kb_empty():
         try:
             print("Building knowledge base index…")
