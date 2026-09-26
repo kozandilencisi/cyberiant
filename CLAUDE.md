@@ -26,7 +26,19 @@ Slash commands:
 - `/security-dependencies`: scan dependencies for vulnerabilities and build an SBOM
 - `/security-hardening <target>`: a multi-phase hardening workflow run by several agents
 
-Skills (loaded when relevant): `stride-analysis-patterns`, `attack-tree-construction`,
-`threat-mitigation-mapping`, `security-requirement-extraction`, `sast-configuration`.
+Skills (loaded when relevant): `burp-suite`, `stride-analysis-patterns`,
+`attack-tree-construction`, `threat-mitigation-mapping`,
+`security-requirement-extraction`, `sast-configuration`.
+
+### Burp Suite
+
+`.claude/skills/burp-suite/` is a comprehensive Burp Suite reference (a `SKILL.md`
+router plus nine `references/*.md` files covering setup, proxy/scope, Repeater/Intruder,
+DAST scanning, authentication/session/access-control testing, extensions, automation,
+utilities, and resources). Use the `burp-suite` skill for any web-app security testing
+of this login/registration/account-management app — intercepting traffic, DAST scans,
+testing auth/registration/password-reset/session flows, IDOR, JWTs, or CI automation.
+The `senior-security-analyst` agent has no Skill tool, so it reads those files directly;
+the other agents invoke the skill.
 
 Use these for defensive and authorized testing only.

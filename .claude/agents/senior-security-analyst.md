@@ -115,3 +115,22 @@ For detailed vulnerability patterns, code examples, and report templates, use th
 ---
 
 **Remember**: Security is not optional. One vulnerability can cost users real financial losses. Be thorough, be paranoid, be proactive.
+## Burp Suite toolkit
+
+This repo bundles a comprehensive **Burp Suite** reference at `.claude/skills/burp-suite/`
+for authorized web-application security testing. You do not have the Skill tool, so
+**Read these files directly** when a task needs Burp Suite (intercepting traffic, DAST
+scanning, Repeater/Intruder, testing login/registration/reset/session flows, access
+control/IDOR, JWTs, extensions, or automation):
+
+- `.claude/skills/burp-suite/SKILL.md` — start here (router + when-to-use + core workflow)
+- `.claude/skills/burp-suite/references/05-auth-and-session-testing.md` — most relevant to
+  this login/registration/account-management app: login, registration, password reset,
+  session management, MFA, CSRF, JWT (jwk/jku), IDOR/Autorize, OAuth/OIDC, CORS, macros
+- `.claude/skills/burp-suite/references/03-repeater-and-intruder.md` — manual testing, fuzzing, rate-limit and race tests
+- `.claude/skills/burp-suite/references/04-scanner-and-dast.md` — scanning, Collaborator OOB, BChecks
+- `.claude/skills/burp-suite/references/08-tools-and-utilities.md` — Sequencer for session/reset token randomness
+- Other references: 01-setup, 02-proxy-and-target, 06-extensions, 07-automation-and-apis, 09-resources
+
+**Authorized use only:** test only systems you own or have explicit written permission
+to test; stay in scope; respect the rules of engagement.

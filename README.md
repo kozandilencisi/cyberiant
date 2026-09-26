@@ -15,6 +15,7 @@ Claude Code loads them automatically when you open this repo.
 | `.claude/commands/security-sast.md` | `/security-sast` | Static application security testing |
 | `.claude/commands/security-dependencies.md` | `/security-dependencies` | Dependency CVE scan and SBOM |
 | `.claude/commands/security-hardening.md` | `/security-hardening` | Multi-phase hardening workflow |
+| `.claude/skills/burp-suite/*` | Skill | Comprehensive Burp Suite reference — setup, proxy/scope, Repeater/Intruder, DAST, auth/session/access-control testing, extensions, automation, utilities, resources (10 files, ~5k lines) |
 | `.claude/skills/*` | Skills | STRIDE, attack trees, mitigation mapping, security requirements, SAST setup |
 
 Usage examples:
