@@ -1,0 +1,28 @@
+# Claude Code guidance
+
+## Security work
+
+This repo bundles a cybersecurity toolkit in `.claude/`, taken from the
+`security-scanning` plugin of [wshobson/agents](https://github.com/wshobson/agents)
+(the most-starred Claude Code agent collection on GitHub, MIT licensed).
+
+- For security audits, vulnerability assessment, auth/session handling reviews
+  (login, registration, password reset, account management), OWASP Top 10 checks,
+  secrets exposure, or compliance questions, delegate to the
+  **`cybersecurity-analyst`** subagent.
+- For architecture-level threat modeling (STRIDE, attack trees, PASTA), use the
+  **`threat-modeling-expert`** subagent.
+- Review any change that touches authentication, authorization, password storage,
+  sessions, cookies, tokens, or user input handling with `cybersecurity-analyst`
+  before committing it.
+
+Slash commands:
+
+- `/security-sast`: static analysis of the codebase for vulnerabilities
+- `/security-dependencies`: scan dependencies for vulnerabilities and build an SBOM
+- `/security-hardening <target>`: a multi-phase hardening workflow run by several agents
+
+Skills (loaded when relevant): `stride-analysis-patterns`, `attack-tree-construction`,
+`threat-mitigation-mapping`, `security-requirement-extraction`, `sast-configuration`.
+
+Use these for defensive and authorized testing only.
