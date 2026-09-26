@@ -1,0 +1,95 @@
+{
+  "updated": "2026-09-26",
+  "source_focus": "Bug-bounty writeups & techniques",
+  "note": "Threat-intel knowledge base the security agents read as reference. Curated from reputable public sources for authorized testing and education. Maintained by the intel collector (every 4h) until stopped.",
+  "entries": [
+    {
+      "id": "2026-09-26-01",
+      "date": "2026-09-26",
+      "title": "Successful Errors: new code injection & SSTI techniques (PortSwigger Top 10 #1, 2025)",
+      "class": "injection",
+      "tags": ["ssti", "code-injection", "error-based"],
+      "source": "PortSwigger Research",
+      "url": "https://portswigger.net/research/top-10-web-hacking-techniques-of-2025",
+      "summary": "New error-based techniques for exploiting blind server-side template injection, with polyglot detection that exposes the class comprehensively; adapts SQLi-era tricks into an open-source toolkit.",
+      "takeaway": "For blind SSTI/code-injection, use polyglot error-based probes rather than only time/output checks. See references/06-injection.md."
+    },
+    {
+      "id": "2026-09-26-02",
+      "date": "2026-09-26",
+      "title": "ORM Leaking More Than You Joined For (PortSwigger Top 10 #2, 2025)",
+      "class": "api",
+      "tags": ["orm-leak", "search", "info-disclosure"],
+      "source": "PortSwigger Research",
+      "url": "https://portswigger.net/research/top-10-web-hacking-techniques-of-2025",
+      "summary": "Turns ORM leaks from a niche framework bug into a generic methodology for abusing search and filter parameters to extract related data.",
+      "takeaway": "Test every search/filter/sort parameter for relational leakage; map to references/09-api-and-graphql.md."
+    },
+    {
+      "id": "2026-09-26-03",
+      "date": "2026-09-26",
+      "title": "Parser Differentials across languages and frameworks (PortSwigger Top 10 #10, 2025)",
+      "class": "logic",
+      "tags": ["parser-differential", "smuggling", "validation"],
+      "source": "PortSwigger Research / @joernchen",
+      "url": "https://portswigger.net/research/top-10-web-hacking-techniques-of-2025",
+      "summary": "Inconsistent parsing of the same input by different components (JSON/XML/URL parsers) leads to auth bypass and smuggling across many stacks.",
+      "takeaway": "Where two components parse the same field, test for differential interpretation. See references/10-business-logic-and-race.md and 08-server-side-vulns.md."
+    },
+    {
+      "id": "2026-09-26-04",
+      "date": "2026-09-26",
+      "title": "Playing with HTTP/2 CONNECT — internal port scanning (PortSwigger Top 10, 2025)",
+      "class": "ssrf",
+      "tags": ["http2", "connect", "port-scan", "smuggling"],
+      "source": "PortSwigger Research",
+      "url": "https://portswigger.net/research/top-10-web-hacking-techniques-of-2025",
+      "summary": "HTTP/2 CONNECT handling can be abused for internal port scanning and request tunneling; old flaws resurface in fresh code.",
+      "takeaway": "Test HTTP/2 CONNECT/tunneling on proxies and gateways. Map to references/08-server-side-vulns.md."
+    },
+    {
+      "id": "2026-09-26-05",
+      "date": "2026-09-26",
+      "title": "SSRF in 2025: chaining with internal services and cloud-metadata bypasses",
+      "class": "ssrf",
+      "tags": ["ssrf", "cloud-metadata", "filter-bypass", "chaining"],
+      "source": "SquidSec",
+      "url": "https://squidhacker.com/2025/05/mastering-server-side-request-forgery-ssrf-exploitation-in-2025/",
+      "summary": "Modern SSRF hunting: internal network access, cloud metadata exploitation, blind SSRF via OOB, and filter/blacklist bypasses; high payouts ($3.5k–$50k).",
+      "takeaway": "Confirm blind SSRF out-of-band (interactsh/Collaborator); note IMDSv2 as the fix. See references/08-server-side-vulns.md."
+    },
+    {
+      "id": "2026-09-26-06",
+      "date": "2026-09-26",
+      "title": "IDOR in a project-management API — tenant isolation break (2025 case study)",
+      "class": "access",
+      "tags": ["idor", "bola", "api", "multi-tenant"],
+      "source": "Hackersatty",
+      "url": "https://hackersatty.com/idor-vulnerability-api-bug-bounty-case-study/",
+      "summary": "Changing a project ID in an API granted unauthorized read AND write to other tenants' projects — full isolation break.",
+      "takeaway": "Replay object requests as another tenant/user (Autorize); test write as well as read. See references/04-access-control-and-idor.md."
+    },
+    {
+      "id": "2026-09-26-07",
+      "date": "2026-09-26",
+      "title": "Account takeover via XSS + CSRF chaining",
+      "class": "xss",
+      "tags": ["xss", "csrf", "account-takeover", "chaining"],
+      "source": "Bug-bounty writeup roundups (2025)",
+      "url": "https://medium.com/@ProwlSec/top-bugs-that-actually-paid-bounties-in-2025-871eb0874400",
+      "summary": "Chaining a stored/reflected XSS with a CSRF on account actions (change email/password) to achieve full account takeover.",
+      "takeaway": "After finding XSS, look for a CSRF-able state change to chain into ATO. See references/07-xss-and-client-side.md."
+    },
+    {
+      "id": "2026-09-26-08",
+      "date": "2026-09-26",
+      "title": "Curated bug-bounty writeup collections (reference)",
+      "class": "resource",
+      "tags": ["writeups", "collection", "learning"],
+      "source": "GitHub",
+      "url": "https://github.com/devanshbatham/Awesome-Bugbounty-Writeups",
+      "summary": "Large curated indexes of disclosed reports categorized by bug class — a continuous learning source for real-world techniques.",
+      "takeaway": "Mine disclosed reports by class to see how each bug was actually found and reported. Also ngalongc/bug-bounty-reference and kh4sh3i/bug-bounty-writeups."
+    }
+  ]
+}

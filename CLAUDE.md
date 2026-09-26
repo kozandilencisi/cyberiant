@@ -52,4 +52,11 @@ orchestrator or live-target automation. Apply it ONLY to targets you own or that
 explicitly in an authorized program's scope, and follow the rules of engagement; keep
 tests non-destructive and PoCs minimal.
 
+### Threat-intel knowledge base
+
+`threat-intel/` is a living reference the agents read (not model training). `intel.json`
+is a structured feed of recent bug-bounty writeups & techniques; a recurring collector
+Routine refreshes it every 4 hours and the Analyst Workbench shows it in its **Intel** tab.
+To stop the collector, ask Claude to "stop the intel collector" (deletes the Routine).
+
 Use these for defensive and authorized testing only.

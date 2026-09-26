@@ -19,6 +19,7 @@ Claude Code loads them automatically when you open this repo.
 | `.claude/skills/bug-bounty-methodology/*` | Skill | Authorized bug-bounty methodology — scope gate, recon, attack-surface mapping, every web/API vuln class, triage & reporting, Kali Linux toolkit & real-world incident case studies (16 files); methodology only, no live-target automation |
 | `.claude/skills/*` | Skills | STRIDE, attack trees, mitigation mapping, security requirements, SAST setup |
 | `tools/security-analyst-workbench.html` | HTML UI | Workbench that drives the agents through an authorized engagement (recon→report), with SQLi/per-class steps, agent-prompt generation, coverage tracking & report export |
+| `threat-intel/` | Knowledge base | Living feed of bug-bounty writeups & techniques (`intel.json`) the agents read; refreshed every 4h by a collector Routine and shown in the workbench Intel tab |
 
 Usage examples:
 

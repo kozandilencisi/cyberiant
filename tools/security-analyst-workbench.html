@@ -333,7 +333,9 @@ var LEVELS = [
     method:'bug-bounty-methodology/references/12 & 13-master-checklist.md',
     checks:['Write each report: title, asset, steps, PoC, impact, remediation','Confirm end-to-end coverage against the master checklist',
       'Follow the program safe-harbor + disclosure terms'],
-    prompt:'Draft submission-ready reports for the verified findings on {{t}}. For each: clear title, affected asset, numbered steps to reproduce, minimal PoC, business impact, and concrete remediation. Then summarize residual coverage gaps.' }
+    prompt:'Draft submission-ready reports for the verified findings on {{t}}. For each: clear title, affected asset, numbered steps to reproduce, minimal PoC, business impact, and concrete remediation. Then summarize residual coverage gaps.' },
+  { id:'intel', tag:'★', name:'Intel', title:'Threat intel — bug-bounty techniques', intel:true,
+    obj:'Live feed of recent bug-bounty writeups and techniques the agents learn from, refreshed by the collector every 4 hours. Search and filter; each item links its source and maps to a methodology file.' }
 ];
 
 var VCLASSES = [
@@ -476,6 +478,7 @@ function buildPrompt(body){
 
 function renderPanel(){
   var L=LEVELS.filter(function(x){return x.id===state.active;})[0]; var p=$('#panel'); p.innerHTML='';
+  if(L.intel){ p.appendChild(renderIntelPanel(L)); return; }
   var panel=el('section','panel');
   panel.appendChild(el('h2',null,L.tag+' · '+esc(L.title)));
   panel.appendChild(el('p','obj',esc(L.obj)));
@@ -522,6 +525,61 @@ function renderPanel(){
     gr3.appendChild(b1); gr3.appendChild(b2); panel.appendChild(gr3);
   }
   p.appendChild(panel);
+}
+
+/* ---------- threat intel tab ---------- */
+var INTEL=[];
+function uniq(a){var s={},o=[];a.forEach(function(x){if(x&&!s[x]){s[x]=1;o.push(x);}});return o;}
+function sevForClass(c){return {ssrf:'high',injection:'high',access:'high',auth:'high',xss:'medium',api:'medium',logic:'medium'}[c]||'info';}
+function renderIntelPanel(L){
+  var panel=el('section','panel');
+  panel.appendChild(el('h2',null,L.tag+' · '+esc(L.title)));
+  panel.appendChild(el('p','obj',esc(L.obj)));
+  var ctr=el('div','genrow');
+  var si=el('input'); si.type='text'; si.id='i-search'; si.placeholder='Search intel…'; si.style.flex='1'; si.style.minWidth='150px';
+  var sel=el('select'); sel.id='i-class';
+  var rb=el('button','btn ghost','Refresh'); rb.addEventListener('click',loadIntel);
+  ctr.appendChild(si); ctr.appendChild(sel); ctr.appendChild(rb); panel.appendChild(ctr);
+  var up=el('p','refline'); up.id='i-updated'; panel.appendChild(up);
+  var list=el('div'); list.id='i-list'; list.style.display='flex'; list.style.flexDirection='column'; list.style.gap='10px'; list.style.marginTop='12px';
+  panel.appendChild(list);
+  si.addEventListener('input',drawIntel); sel.addEventListener('change',drawIntel);
+  loadIntel();
+  return panel;
+}
+function loadIntel(){
+  var list=$('#i-list'); if(list)list.innerHTML='<div class="empty">Loading intel…</div>';
+  fetch('intel.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+    INTEL=d.entries||[];
+    var u=$('#i-updated'); if(u)u.innerHTML='Updated: <b>'+esc(d.updated||'?')+'</b> · '+INTEL.length+' items · focus: '+esc(d.source_focus||'—');
+    var sel=$('#i-class'); if(sel){ var cls=['all'].concat(uniq(INTEL.map(function(e){return e.class;}))); sel.innerHTML='';
+      cls.forEach(function(c){var o=el('option'); o.value=c; o.textContent=c==='all'?'all classes':c; sel.appendChild(o);}); }
+    drawIntel();
+  }).catch(function(){
+    var l=$('#i-list'); if(l)l.innerHTML='<div class="empty">No intel feed loaded here yet. The collector refreshes this every 4 hours, or ask Claude to run a gather now. (When you open this workbench from its published link the feed loads automatically.)</div>';
+    var u=$('#i-updated'); if(u)u.textContent='';
+  });
+}
+function drawIntel(){
+  var list=$('#i-list'); if(!list)return;
+  var q=($('#i-search')?$('#i-search').value.toLowerCase():''), c=($('#i-class')?$('#i-class').value:'all');
+  var items=INTEL.filter(function(e){
+    if(c!=='all'&&e.class!==c)return false;
+    if(!q)return true;
+    return (e.title+' '+(e.summary||'')+' '+(e.takeaway||'')+' '+(e.tags||[]).join(' ')).toLowerCase().indexOf(q)>=0;
+  });
+  list.innerHTML='';
+  if(!items.length){ list.appendChild(el('div','empty','No matching intel.')); return; }
+  items.forEach(function(e){
+    var d=el('div','finding'); d.appendChild(el('span','sev '+sevForClass(e.class)));
+    var m=el('div','fmain');
+    var t=el('div','ft'); var a=el('a'); a.href=e.url||'#'; a.target='_blank'; a.rel='noopener'; a.textContent=e.title; t.appendChild(a); m.appendChild(t);
+    var meta=el('div','fm'); meta.appendChild(el('span','chip',esc(e.class||'—')));
+    if(e.date)meta.appendChild(el('span',null,esc(e.date))); if(e.source)meta.appendChild(el('span',null,esc(e.source))); m.appendChild(meta);
+    if(e.summary){var sd=el('div'); sd.style.fontSize='13px'; sd.style.marginTop='6px'; sd.textContent=e.summary; m.appendChild(sd);}
+    if(e.takeaway)m.appendChild(el('div','note','<b>Takeaway:</b> '+esc(e.takeaway)));
+    d.appendChild(m); list.appendChild(d);
+  });
 }
 
 /* ---------- coverage ---------- */
