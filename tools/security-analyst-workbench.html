@@ -220,6 +220,7 @@
     </div>
     <div class="gate-actions">
       <button class="btn" id="unlock" disabled>Unlock workbench</button>
+      <button class="btn" id="start" hidden>▶ Start engagement</button>
       <button class="btn ghost" id="reset" hidden>Change target</button>
       <span class="gate-status" id="gstatus">Enter a target and confirm authorization to begin.</span>
     </div>
@@ -275,6 +276,7 @@
 <footer><div class="wrap">
   <span>Analyst Workbench drives the <code>cybersecurity-analyst</code>, <code>senior-security-analyst</code>, and
   <code>threat-modeling-expert</code> agents via the <code>bug-bounty-methodology</code> and <code>burp-suite</code> skills in <code>.claude/</code>.</span>
+  <span>To actually <b>run tools</b> against an authorized target, use the local runner: <code>local-workbench/</code> in the repo, served at <code>http://127.0.0.1:2000</code> on your Kali box. This hosted page plans and generates prompts; it cannot send traffic to a target.</span>
   <span><b>Authorized use only.</b> Test only assets you own or are explicitly permitted to test. Keep tests
   non-destructive, minimize proof-of-concept, never access real user data, and disclose responsibly.</span>
 </div></footer>
@@ -412,16 +414,16 @@ function copy(text){
 
 /* ---------- gate ---------- */
 var elTarget=$('#target'), elProg=$('#program'), elAuthz=$('#authz'), elUnlock=$('#unlock'),
-    elReset=$('#reset'), elStatus=$('#gstatus'), elWork=$('#work');
+    elReset=$('#reset'), elStatus=$('#gstatus'), elWork=$('#work'), elStart=$('#start');
 elTarget.value=state.target; elProg.value=state.program; elAuthz.checked=false;
 function gateSync(){ elUnlock.disabled=!(elTarget.value.trim() && elAuthz.checked); }
 function applyAuth(){
   if(state.authorized && state.target){
-    elWork.classList.remove('locked'); elReset.hidden=false; elUnlock.hidden=true;
+    elWork.classList.remove('locked'); elReset.hidden=false; elUnlock.hidden=true; elStart.hidden=false;
     elTarget.disabled=true; elProg.disabled=true; elAuthz.checked=true; elAuthz.disabled=true;
     elStatus.innerHTML='Authorized target: <b>'+esc(state.target)+'</b>'+(state.program?' · '+esc(state.program):'');
   }else{
-    elWork.classList.add('locked'); elReset.hidden=true; elUnlock.hidden=false;
+    elWork.classList.add('locked'); elReset.hidden=true; elUnlock.hidden=false; elStart.hidden=true;
     elTarget.disabled=false; elProg.disabled=false; elAuthz.disabled=false;
   }
 }
@@ -432,6 +434,7 @@ elUnlock.addEventListener('click',function(){
   toast('Workbench unlocked'); renderAll();
 });
 elReset.addEventListener('click',function(){ state.authorized=false; save(); applyAuth(); });
+elStart.addEventListener('click',function(){ state.active='l1'; save(); renderLevels(); renderPanel(); kickoff(); toast('Engagement prompt copied — paste to the cybersecurity-analyst agent, or run tools on the local server'); });
 gateSync(); applyAuth();
 
 /* ---------- levels nav ---------- */
