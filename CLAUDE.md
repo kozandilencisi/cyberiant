@@ -26,7 +26,7 @@ Slash commands:
 - `/security-dependencies`: scan dependencies for vulnerabilities and build an SBOM
 - `/security-hardening <target>`: a multi-phase hardening workflow run by several agents
 
-Skills (loaded when relevant): `burp-suite`, `stride-analysis-patterns`,
+Skills (loaded when relevant): `burp-suite`, `bug-bounty-methodology`, `stride-analysis-patterns`,
 `attack-tree-construction`, `threat-mitigation-mapping`,
 `security-requirement-extraction`, `sast-configuration`.
 
@@ -40,5 +40,16 @@ of this login/registration/account-management app — intercepting traffic, DAST
 testing auth/registration/password-reset/session flows, IDOR, JWTs, or CI automation.
 The `senior-security-analyst` agent has no Skill tool, so it reads those files directly;
 the other agents invoke the skill.
+
+### Bug bounty
+
+`.claude/skills/bug-bounty-methodology/` is a methodology playbook (a `SKILL.md` router
+plus 13 `references/*.md` files) for AUTHORIZED bug-bounty / VDP / pentest work: the
+authorization+scope gate, recon, attack-surface mapping, and systematic testing of every
+web/API vulnerability class, then triage, verification and responsible reporting. Each
+class maps to the matching `burp-suite` reference. It is methodology only — there is no
+orchestrator or live-target automation. Apply it ONLY to targets you own or that are
+explicitly in an authorized program's scope, and follow the rules of engagement; keep
+tests non-destructive and PoCs minimal.
 
 Use these for defensive and authorized testing only.

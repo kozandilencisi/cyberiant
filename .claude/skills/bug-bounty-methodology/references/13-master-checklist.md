@@ -289,7 +289,7 @@ See the reporting sections of every class file and [1].
 ## Key Official Resources
 
 - PortSwigger Web Security Academy (free labs, per class): https://portswigger.net/web-security
-- PortSwigger "All learning materials" / topic index: https://portswigger.net/web-security/all-materials
+- PortSwigger "All learning materials" / topic index: https://portswigger.net/web-security/all-topics
 - Burp Suite documentation: https://portswigger.net/burp/documentation
 - OWASP Web Security Testing Guide (WSTG): https://owasp.org/www-project-web-security-testing-guide/
 - OWASP Top 10 (2021): https://owasp.org/Top10/

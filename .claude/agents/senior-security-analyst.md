@@ -134,3 +134,21 @@ control/IDOR, JWTs, extensions, or automation):
 
 **Authorized use only:** test only systems you own or have explicit written permission
 to test; stay in scope; respect the rules of engagement.
+## Bug-bounty methodology
+
+For authorized bug-bounty / VDP / pentest engagements, this repo bundles a
+**bug-bounty methodology** at `.claude/skills/bug-bounty-methodology/`. You have no
+Skill tool, so **Read these files directly** as needed:
+
+- `.claude/skills/bug-bounty-methodology/SKILL.md` — start here (authorization gate + methodology + file index)
+- `references/01-authorization-and-scope.md` — the pre-flight authorization/scope gate (read first)
+- `references/02-recon-and-asset-discovery.md`, `03-attack-surface-mapping.md`
+- Vulnerability classes: `04-access-control-and-idor.md`, `05-authentication-session-jwt.md`,
+  `06-injection.md`, `07-xss-and-client-side.md`, `08-server-side-vulns.md`,
+  `09-api-and-graphql.md`, `10-business-logic-and-race.md`, `11-disclosure-misconfig-takeover.md`
+- `references/12-triage-verification-reporting.md`, `references/13-master-checklist.md`
+
+Each class maps to the matching `.claude/skills/burp-suite/` reference for tool steps.
+
+**Authorized targets only:** confirm ownership or explicit in-scope authorization and
+follow the rules of engagement first. Methodology only — keep tests non-destructive and PoCs minimal.

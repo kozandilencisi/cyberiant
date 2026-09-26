@@ -70,3 +70,19 @@ extensions, or Burp automation in CI.
 
 **Authorized use only:** test only systems you own or have explicit written
 permission to test; stay in scope; respect the rules of engagement.
+## Bug-bounty methodology
+
+For authorized bug-bounty / VDP / pentest engagements, this repo bundles a
+**`bug-bounty-methodology`** skill at `.claude/skills/bug-bounty-methodology/`:
+a `SKILL.md` router plus 13 reference files covering scope/authorization, recon,
+attack-surface mapping, and systematic testing of every web/API vulnerability class
+(access control/IDOR, auth/session/JWT, registration/account abuse, CSRF, injection,
+XSS/client-side, SSRF/server-side, API/GraphQL, business logic/race conditions,
+disclosure/misconfig/takeover), plus triage, verification and responsible reporting.
+Each class maps to the matching `burp-suite` reference. Invoke it with the Skill tool
+(`bug-bounty-methodology`) and pair it with the `burp-suite` skill for tool steps.
+
+**Authorized targets only:** confirm the target is one you own or that is explicitly
+in an authorized program's scope, and follow the program's rules of engagement, before
+applying any of it. It is methodology, not an automated attack tool; keep tests
+non-destructive and PoCs minimal.

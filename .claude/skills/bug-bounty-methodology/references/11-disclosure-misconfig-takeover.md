@@ -187,8 +187,9 @@ former employees' personal repos, in CI logs, in npm/PyPI packages, and on paste
 - GitHub code search and dorks: `org:target "api_key"`, `"target.example" password`,
   `filename:.env target`. Tools: **TruffleHog** (`--org`), **Gitleaks**, **GitHub-dorks**, **gitrob**.
 - Search historic commits, not just `HEAD` — a secret removed in a later commit still lives in history.
-- Package registries: internal package names hint at **dependency confusion** (see
-  `references/10-supply-chain-and-cicd.md` if present, else report the namespace exposure).
+- Package registries: internal package names hint at **dependency confusion** — report the exposed
+  internal namespace and any unclaimed package names via the reporting workflow in
+  `references/12-triage-verification-reporting.md`.
 
 > **Scope caution.** A secret found in a public repo may belong to a third party or an out-of-scope
 > product. Confirm it maps to an *in-scope* asset before validating, and never test it against systems
@@ -376,8 +377,9 @@ This subdomain was claimable due to a dangling CNAME. No malicious content serve
 with real users. **Never** set cookies on the parent domain or attempt to steal sessions via the taken
 subdomain during a PoC. The proof is *control of the name*, nothing more.
 
-PortSwigger background: <https://portswigger.net/web-security/dom-based/subdomain-takeover> (and their
-CORS/DNS material). OWASP WSTG covers the review under configuration testing.
+Reference: the canonical takeover-fingerprint list `can-i-take-over-xyz`
+(<https://github.com/EdOverflow/can-i-take-over-xyz>). OWASP WSTG covers this under configuration testing
+(<https://owasp.org/www-project-web-security-testing-guide/>).
 
 ---
 
@@ -474,7 +476,6 @@ Official references: OWASP Web Security Testing Guide
 (<https://owasp.org/www-project-web-security-testing-guide/>), OWASP Top 10 A05 Security
 Misconfiguration (<https://owasp.org/Top10/A05_2021-Security_Misconfiguration/>) and A01 relating to
 exposure, PortSwigger Information Disclosure
-(<https://portswigger.net/web-security/information-disclosure>) and Subdomain takeover
-(<https://portswigger.net/web-security/dom-based/subdomain-takeover>), and the canonical takeover
+(<https://portswigger.net/web-security/information-disclosure>), and the canonical subdomain-takeover
 fingerprint list `can-i-take-over-xyz`
 (<https://github.com/EdOverflow/can-i-take-over-xyz>).

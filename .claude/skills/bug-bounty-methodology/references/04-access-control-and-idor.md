@@ -20,7 +20,8 @@ Access-control testing is inherently *cross-tenant*: you deliberately try to rea
 
 - **Use your own test accounts.** Register (or have the program provision) at least two accounts you
   control per role: `userA` and `userB` at the same privilege level for horizontal tests, and a
-  low-priv + high-priv pair for vertical tests. Never target a real customer's object ID.
+  low-priv + high-priv pair for vertical tests. For a multi-tenant app, get two accounts in two
+  *separate* tenants/orgs you own. Never target a real customer's object ID.
 - **Non-destructive by default.** Prove access with the *safest* verb available. A `GET` that returns
   another user's record is proof; you almost never need the `DELETE`/`PUT` to demonstrate impact.
   When only a write proves the flaw, write to *your own* second account, or write a harmless,
@@ -50,6 +51,7 @@ Access-control testing is inherently *cross-tenant*: you deliberately try to rea
 | **BOPLA** (Broken Object Property Level Authorization) | Merges mass assignment + excessive data exposure — read/write of properties you shouldn't | OWASP API Security **API3:2023** |
 | **Horizontal escalation** | Same privilege level, *different user's* data (userA → userB) | A01 |
 | **Vertical escalation** | Lower role → higher role's data/functions (user → admin) | A01 |
+| **Cross-tenant / multi-tenancy break** | One org/tenant reaches another org/tenant's objects | A01 / API1:2023 |
 | **Forced browsing** | Reaching hidden/unlinked resources directly by URL | A01 |
 | **Mass assignment** | Binding attacker-controlled fields to server-side objects (e.g. `isAdmin`) | API3:2023 / A01 / A08 |
 
@@ -59,6 +61,7 @@ Access-control testing is inherently *cross-tenant*: you deliberately try to rea
 - API1 BOLA: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/
 - API5 BFLA: https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/
 - WSTG Authorization Testing: https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/05-Authorization_Testing/
+- OWASP Authorization Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
 - PortSwigger Academy — Access control: https://portswigger.net/web-security/access-control
 - PortSwigger Academy — IDOR: https://portswigger.net/web-security/access-control/idor
 
@@ -70,11 +73,13 @@ Access control is a *matrix* problem: **(identity) × (object/function) → allo
 find cells the developer forgot to enforce. Work in this order.
 
 1. **Map identities.** Enumerate roles (anonymous, user, premium, support, admin, service token) and
-   register two accounts per relevant level. Note how each identity is carried: session cookie,
-   `Authorization: Bearer`, API key, tenant header (`X-Tenant-Id`), etc.
+   register two accounts per relevant level. For multi-tenant apps, add a second tenant/org you own.
+   Note how each identity is carried: session cookie, `Authorization: Bearer`, API key, tenant header
+   (`X-Tenant-Id`), etc.
 2. **Map objects and functions.** Crawl the app *as the highest-privilege account you legitimately
    have* to inventory every endpoint, object identifier, and privileged action. Feed this from
-   `references/02-recon-and-asset-discovery.md` (crawling, JS analysis, API/OpenAPI discovery). Hidden
+   `references/02-recon-and-asset-discovery.md` (crawling, JS analysis, API/OpenAPI discovery) and the
+   prioritized feature/role/trust-boundary map from `references/03-attack-surface-mapping.md`. Hidden
    admin routes often live in JS bundles and Swagger definitions.
 3. **Build the access-control matrix.** For each interesting request, record the object ID pattern
    and which role *should* be allowed. This becomes your test plan.
@@ -94,6 +99,19 @@ find cells the developer forgot to enforce. Work in this order.
 | Automatic cross-account authz testing | **Autorize**, **Auth Analyzer** (BApp) | `.claude/skills/burp-suite/references/06-extensions.md` |
 | Full auth/session/access-control workflow, Autorize + Auth Analyzer setup, manual IDOR | Session testing chapter | `.claude/skills/burp-suite/references/05-auth-and-session-testing.md` |
 | Maintain sessions during automated authz runs | Session handling rules, macros, cookie jar | `.claude/skills/burp-suite/references/05-auth-and-session-testing.md` |
+| Measure ID/token entropy (guessable "random" IDs) | Sequencer | `.claude/skills/burp-suite/references/05-auth-and-session-testing.md` |
+
+### Related methodology files
+
+Access-control findings frequently chain into (or out of) neighbouring classes; jump to these when
+the flow crosses a boundary:
+
+- **CSRF on state-changing account actions** (forging a write against an authenticated victim):
+  `references/07-xss-and-client-side.md` and `references/05-authentication-session-jwt.md`.
+- **Registration self-service to a privileged role / mass assignment at signup:**
+  `references/05-authentication-session-jwt.md` (Registration & account-management abuse).
+- **API/GraphQL BOLA, BFLA, CORS and excessive data exposure specifics:**
+  `references/09-api-and-graphql.md`.
 
 ---
 
@@ -112,7 +130,8 @@ An IDOR exists when a request references an object by an identifier and the serv
   tamper. An ID wrapped in base64 (`eyJpZCI6MTAwNX0=` → `{"id":1005}`) is still a direct reference.
 - **Batch / bulk endpoints:** `POST /api/accounts/bulk` taking a list of IDs — one array element can
   belong to another user.
-- **GraphQL:** node lookups by `id`, `node(id:)` global IDs, and aliased/batched queries.
+- **GraphQL:** node lookups by `id`, `node(id:)` global IDs, and aliased/batched queries (see
+  `references/09-api-and-graphql.md`).
 - **File/report exports, PDF generation, signed-URL endpoints** where the ID selects the document.
 
 ### Step-by-step confirmation (horizontal, safe)
@@ -164,6 +183,37 @@ Content-Type: application/json
 
 {"displayName":"poc-test-revert-me"}
 ```
+
+> A write-side IDOR is distinct from **CSRF**. IDOR abuses a *missing ownership check* using your own
+> valid session against another user's object; CSRF abuses a victim's *ambient session* from an
+> attacker-controlled page against the victim's own object. Test both on state-changing account
+> actions (change email/password, delete account) — CSRF methodology is in
+> `references/07-xss-and-client-side.md` / `references/05-authentication-session-jwt.md`.
+
+### Second-order / stored IDOR
+
+Some IDORs don't surface on the request you tamper — the unauthorized reference is *stored* and
+resolved later by a different feature (an export job, a notification, an admin view, a "share"
+mechanic). Methodology:
+
+1. Submit a reference to **userB's** object through an input that *accepts* an ID (e.g. add userB's
+   `documentId` to a share/collection/report request under **userA's** session).
+2. Trigger the downstream feature (open the export, load the collection) and check whether userB's
+   object is now resolved and returned to userA. Confirm with a single redacted field, then stop.
+
+### Multi-tenant / cross-tenant isolation
+
+For SaaS/B2B apps, the highest-impact break is one tenant reaching another tenant's objects. The
+tenant is usually carried in a header, a claim, or a path segment (`X-Tenant-Id`, `org_id` in a JWT,
+`/orgs/{orgId}/...`). Using **two tenants you own**:
+
+- Keep tenant A's session but swap the **tenant identifier** to tenant B's (in the header, path, or
+  body) while leaving the object ID valid for tenant B. A `200` with tenant B's data is a cross-tenant
+  break.
+- Test whether the server derives the tenant **from the token/session** (correct) or **trusts a
+  client-supplied tenant field** (broken). A trusted client-side tenant header is a clean,
+  read-only confirmation.
+- Do not touch a *real* tenant. Only ever cross between two orgs you control.
 
 ### Predictable identifiers and enumeration
 
@@ -265,7 +315,9 @@ X-Role: admin
 
 Also try body role fields (`{"role":"admin"}`), duplicate parameters (HTTP parameter pollution:
 `?role=user&role=admin`), and JSON key case/duplication tricks. If any of these change what you can
-see or do, the server is trusting the client for authorization.
+see or do, the server is trusting the client for authorization. When the client-supplied field is a
+*role at signup* rather than at an existing endpoint, follow the registration abuse methodology in
+`references/05-authentication-session-jwt.md`.
 
 ---
 
@@ -298,7 +350,9 @@ ownership fields.
 ### Where to look
 
 - **Object-creation and profile-update endpoints:** registration, "edit profile", "create order",
-  "update settings" — anywhere the server accepts a JSON/form object.
+  "update settings" — anywhere the server accepts a JSON/form object. (Registration-specific
+  mass assignment — `emailVerified`, `role` at signup — is detailed in
+  `references/05-authentication-session-jwt.md`.)
 - **Sensitive properties to probe:** `role`, `isAdmin`, `is_admin`, `admin`, `permissions`,
   `verified`, `emailVerified`, `accountType`, `plan`, `balance`, `credit`, `price`, `discount`,
   `status`, `owner`, `userId`, `tenantId`, `id`.
@@ -332,6 +386,7 @@ Content-Type: application/json
 
 Academy: https://portswigger.net/web-security/api-testing/lab-exploiting-mass-assignment-vulnerabilities
 · OWASP API3:2023: https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/
+· OWASP Mass Assignment Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
 
 ---
 
@@ -393,7 +448,7 @@ A good access-control report proves the boundary was crossed with the **least po
 
 **PoC checklist**
 - [ ] Two identities you control, clearly labelled (e.g. userA = attacker, userB = victim, both your
-      test accounts).
+      test accounts; for cross-tenant, two orgs you own).
 - [ ] The exact request that crossed the boundary, with the identity/token it used.
 - [ ] The response proving unauthorized access, **redacted** to the minimum field that proves it
       (one email/name is enough; black out the rest).
@@ -404,6 +459,7 @@ A good access-control report proves the boundary was crossed with the **least po
 
 **Impact framing (for the writeup)**
 - Horizontal read of PII → high severity; scale it by whether IDs are predictable.
+- Cross-tenant read/write → typically critical for B2B/SaaS (tenant isolation is the core promise).
 - Vertical escalation to admin functions → critical.
 - Mass assignment to `role`/`isAdmin` → critical (self-service admin).
 - Combine chains: leaked UUID (low-priv surface) + object IDOR = full read; state its aggregate
@@ -417,6 +473,8 @@ A good access-control report proves the boundary was crossed with the **least po
 **Remediation to recommend**
 - Enforce **object-level ownership checks server-side on every request** (deny by default).
 - Enforce **function-level authorization** on every privileged endpoint and **every HTTP method**.
+- Derive the **tenant/owner from the authenticated session or token**, never from a client-supplied
+  field.
 - Treat identifiers as **untrusted input**; unguessable IDs are defence-in-depth, never the control.
 - Use **allow-lists for bindable properties** (explicit DTOs / `attr_accessible` / serializer
   `fields`) to kill mass assignment.
@@ -429,8 +487,12 @@ A good access-control report proves the boundary was crossed with the **least po
 - OWASP A01 Broken Access Control — https://owasp.org/Top10/A01_2021-Broken_Access_Control/
 - OWASP API Security Top 10 (2023) — https://owasp.org/API-Security/editions/2023/en/0x11-t10/
 - OWASP WSTG Authorization Testing — https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/05-Authorization_Testing/
+- OWASP Authorization Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+- OWASP Mass Assignment Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
 - PortSwigger Academy — Access control & privilege escalation — https://portswigger.net/web-security/access-control
 - PortSwigger Academy — IDOR — https://portswigger.net/web-security/access-control/idor
 - PortSwigger Academy — API testing (BOLA/BFLA/mass assignment) — https://portswigger.net/web-security/api-testing
 - Burp access-control workflow (this repo) — `.claude/skills/burp-suite/references/05-auth-and-session-testing.md`
 - Burp extensions (Autorize, Auth Analyzer) — `.claude/skills/burp-suite/references/06-extensions.md`
+</content>
+</invoke>
