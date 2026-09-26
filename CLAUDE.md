@@ -6,10 +6,14 @@ This repo bundles a cybersecurity toolkit in `.claude/`, taken from the
 `security-scanning` plugin of [wshobson/agents](https://github.com/wshobson/agents)
 (the most-starred Claude Code agent collection on GitHub, MIT licensed).
 
-- For security audits, vulnerability assessment, auth/session handling reviews
-  (login, registration, password reset, account management), OWASP Top 10 checks,
-  secrets exposure, or compliance questions, delegate to the
-  **`cybersecurity-analyst`** subagent.
+- For a fast, defensive code-review pass on any change touching user input,
+  authentication, API endpoints, or sensitive data — secrets, SSRF, injection,
+  unsafe crypto, OWASP Top 10 — delegate to the **`senior-security-analyst`**
+  subagent. Run it proactively after writing such code.
+- For deeper security audits, vulnerability assessment, auth/session handling
+  reviews (login, registration, password reset, account management), OWASP Top 10
+  checks, or compliance questions, delegate to the **`cybersecurity-analyst`**
+  subagent.
 - For architecture-level threat modeling (STRIDE, attack trees, PASTA), use the
   **`threat-modeling-expert`** subagent.
 - Review any change that touches authentication, authorization, password storage,

@@ -9,6 +9,7 @@ Claude Code loads them automatically when you open this repo.
 
 | Path | Type | Purpose |
 | --- | --- | --- |
+| `.claude/agents/senior-security-analyst.md` | Subagent | Fast defensive code review — secrets, injection, SSRF, unsafe crypto, OWASP Top 10 (from [affaan-m/ECC](https://github.com/affaan-m/ECC), the most-starred Claude Code repo on GitHub, MIT; upstream `security-reviewer`) |
 | `.claude/agents/cybersecurity-analyst.md` | Subagent | Security auditing, OWASP, auth, DevSecOps, compliance, incident response (upstream `security-auditor`) |
 | `.claude/agents/threat-modeling-expert.md` | Subagent | STRIDE, PASTA, and attack-tree threat modeling |
 | `.claude/commands/security-sast.md` | `/security-sast` | Static application security testing |
@@ -24,10 +25,13 @@ Usage examples:
 /security-hardening "user account service" --depth standard --compliance owasp
 ```
 
-Changes from upstream: the auditor is renamed `cybersecurity-analyst` (and so are
-the references to it in `/security-hardening`), and three links to skills that
-aren't in this plugin were removed. The upstream license is at
-`.claude/THIRD_PARTY_LICENSE-wshobson-agents`.
+Changes from upstream: the `security-scanning` auditor is renamed
+`cybersecurity-analyst` (and so are the references to it in `/security-hardening`),
+and three links to skills that aren't in this plugin were removed; the ECC
+`security-reviewer` is renamed `senior-security-analyst` with its trailing skill
+reference pointed at the bundled skills. Upstream licenses are at
+`.claude/THIRD_PARTY_LICENSE-wshobson-agents` (Apache/MIT collection, MIT) and
+`.claude/THIRD_PARTY_LICENSE-affaan-m-ECC` (MIT).
 
 To track upstream instead of vendoring, run
 `/plugin marketplace add wshobson/agents` and then `/plugin install security-scanning`.
