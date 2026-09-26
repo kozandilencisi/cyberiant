@@ -1,0 +1,625 @@
+<title>Analyst Workbench</title>
+<style>
+  :root{
+    --bg:#f5f7f9; --surface:#ffffff; --surface-2:#eef1f4; --ink:#141a21; --muted:#5b6675;
+    --line:#dfe4ea; --accent:#0e7490; --accent-ink:#ffffff; --accent-soft:#d7eef2;
+    --crit:#c62a1f; --high:#d9611a; --med:#b7860b; --low:#2b6fd0; --info:#5b6675; --ok:#1f8f57;
+    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    --radius:12px; --shadow:0 1px 2px rgba(15,25,35,.06),0 4px 16px rgba(15,25,35,.05);
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0c1117; --surface:#141b23; --surface-2:#1b232d; --ink:#e7edf3; --muted:#8b98a8;
+    --line:#243040; --accent:#22b8cf; --accent-ink:#04222a; --accent-soft:#0f3742;
+    --crit:#f0796b; --high:#f0a35e; --med:#e6c766; --low:#7fb0f2; --info:#8b98a8; --ok:#5ecb90;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 22px rgba(0,0,0,.35);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0c1117; --surface:#141b23; --surface-2:#1b232d; --ink:#e7edf3; --muted:#8b98a8;
+    --line:#243040; --accent:#22b8cf; --accent-ink:#04222a; --accent-soft:#0f3742;
+    --crit:#f0796b; --high:#f0a35e; --med:#e6c766; --low:#7fb0f2; --info:#8b98a8; --ok:#5ecb90;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 22px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5;
+    -webkit-font-smoothing:antialiased;}
+  h1,h2,h3{text-wrap:balance;margin:0}
+  a{color:var(--accent)}
+  code,kbd{font-family:var(--mono)}
+  .wrap{max-width:1160px;margin:0 auto;padding-inline:16px}
+
+  header.app{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:color-mix(in srgb,var(--surface) 88%,transparent);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .app-in{display:flex;align-items:center;gap:12px;padding-block:12px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.2px}
+  .brand svg{display:block}
+  .brand small{display:block;font-weight:500;color:var(--muted);font-size:11px;letter-spacing:.3px}
+  .pill{font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;
+    padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .pill.warn{color:var(--high);border-color:color-mix(in srgb,var(--high) 40%,var(--line))}
+  .spacer{flex:1}
+  button{font-family:inherit;cursor:pointer}
+  .icon-btn{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:9px;
+    width:38px;height:38px;display:grid;place-items:center;font-size:16px}
+  .icon-btn:hover{border-color:var(--accent)}
+
+  .lead{padding-block:22px 8px}
+  .lead h1{font-size:clamp(22px,3.4vw,30px);letter-spacing:-.4px}
+  .lead p{color:var(--muted);margin:8px 0 0;max-width:70ch}
+
+  /* Gate */
+  .gate{margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:16px}
+  .gate h2{font-size:15px;display:flex;align-items:center;gap:8px}
+  .gate .grid{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:12px}
+  label.fld{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.2px}
+  input[type=text],textarea,select{font-family:var(--sans);font-size:14px;color:var(--ink);background:var(--bg);
+    border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%}
+  input[type=text]:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  .target-field input{font-family:var(--mono);font-size:13px}
+  .confirm{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:12px;border-radius:10px;
+    background:var(--surface-2);border:1px solid var(--line)}
+  .confirm input{margin-top:2px;width:18px;height:18px;accent-color:var(--accent);flex:none}
+  .confirm label{font-size:13px;color:var(--ink)}
+  .gate-actions{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .btn{background:var(--accent);color:var(--accent-ink);border:1px solid transparent;border-radius:9px;
+    padding:10px 16px;font-weight:600;font-size:14px}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  .btn.ghost:hover{border-color:var(--accent)}
+  .gate-status{font-size:12.5px;color:var(--muted)}
+  .gate-status b{color:var(--ok)}
+
+  /* Layout */
+  .cols{display:grid;grid-template-columns:1fr 320px;gap:20px;margin-top:20px;align-items:start}
+  main.work{min-width:0}
+  main.work.locked{filter:saturate(.4) blur(1.5px);opacity:.55;pointer-events:none;user-select:none}
+  .levels{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+  .lvl{flex:none;display:flex;flex-direction:column;gap:2px;align-items:flex-start;background:var(--surface);
+    border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:104px;color:var(--ink)}
+  .lvl .t{font-size:11px;font-weight:700;color:var(--accent);letter-spacing:.5px}
+  .lvl .n{font-size:12.5px;font-weight:600}
+  .lvl[aria-selected=true]{border-color:var(--accent);background:var(--accent-soft)}
+  .lvl[aria-selected=true] .n{color:var(--ink)}
+
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+    padding:18px;margin-top:16px}
+  .panel h2{font-size:18px;letter-spacing:-.2px}
+  .obj{color:var(--muted);margin:8px 0 0;font-size:14px}
+  .refline{font-size:12px;color:var(--muted);margin-top:10px;font-family:var(--mono)}
+  .refline b{color:var(--ink)}
+  .sec-h{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);
+    margin:18px 0 8px}
+
+  ul.check{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:2px}
+  ul.check li{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-radius:8px}
+  ul.check li:hover{background:var(--surface-2)}
+  ul.check input{margin-top:2px;width:17px;height:17px;accent-color:var(--accent);flex:none}
+  ul.check label{font-size:13.5px}
+
+  .payload{position:relative;background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
+    padding:10px 42px 10px 12px;font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;word-break:break-word;margin:6px 0}
+  .payload .cp{position:absolute;top:6px;right:6px;background:var(--surface);border:1px solid var(--line);
+    border-radius:7px;padding:3px 7px;font-size:11px;color:var(--muted)}
+  .payload .cp:hover{color:var(--accent);border-color:var(--accent)}
+  .grp{margin-top:6px}
+  .grp>summary{cursor:pointer;font-weight:600;font-size:13.5px;padding:8px 0;list-style:none;display:flex;
+    align-items:center;gap:8px}
+  .grp>summary::-webkit-details-marker{display:none}
+  .grp>summary::before{content:"›";font-family:var(--mono);color:var(--accent);transition:transform .15s;font-size:16px}
+  .grp[open]>summary::before{transform:rotate(90deg)}
+
+  .vclass{border:1px solid var(--line);border-radius:11px;padding:0;margin-top:12px;overflow:hidden}
+  .vclass>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:13px 15px;font-weight:600}
+  .vclass>summary::-webkit-details-marker{display:none}
+  .vclass>summary .chev{margin-left:auto;color:var(--muted);font-family:var(--mono)}
+  .vclass[open]>summary{border-bottom:1px solid var(--line);background:var(--surface-2)}
+  .vclass .body{padding:15px}
+  .vclass.feat>summary{background:var(--accent-soft)}
+  .tag-feat{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--accent-ink);
+    background:var(--accent);padding:2px 7px;border-radius:999px}
+  .look{font-size:13.5px;color:var(--ink);margin:4px 0 0;padding-left:18px}
+  .look li{margin:3px 0}
+
+  .genrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .note{font-size:12px;color:var(--muted);background:var(--surface-2);border:1px dashed var(--line);border-radius:9px;
+    padding:10px 12px;margin-top:12px}
+  .note b{color:var(--high)}
+
+  /* Sidebar */
+  aside.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 74px);display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:15px}
+  .card h3{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .meter{height:9px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-top:10px;border:1px solid var(--line)}
+  .meter>span{display:block;height:100%;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 60%,var(--ok)));width:0}
+  .cov-num{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px}
+  .cov-num b{font-size:22px;font-variant-numeric:tabular-nums}
+  .cov-num span{font-size:12px;color:var(--muted)}
+
+  .find-form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .find-form .row{display:flex;gap:8px}
+  .find-form .row>*{flex:1;min-width:0}
+  .findings{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+  .finding{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;gap:10px;align-items:flex-start}
+  .sev{flex:none;width:6px;align-self:stretch;border-radius:3px;background:var(--info)}
+  .sev.critical{background:var(--crit)}.sev.high{background:var(--high)}.sev.medium{background:var(--med)}
+  .sev.low{background:var(--low)}.sev.info{background:var(--info)}
+  .finding .fmain{flex:1;min-width:0}
+  .finding .ft{font-size:13.5px;font-weight:600;word-break:break-word}
+  .finding .fm{font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap}
+  .chip{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;padding:2px 7px;border-radius:999px;
+    border:1px solid var(--line);color:var(--muted)}
+  .chip.critical{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,var(--line))}
+  .chip.high{color:var(--high);border-color:color-mix(in srgb,var(--high) 45%,var(--line))}
+  .chip.medium{color:var(--med);border-color:color-mix(in srgb,var(--med) 45%,var(--line))}
+  .chip.low{color:var(--low);border-color:color-mix(in srgb,var(--low) 45%,var(--line))}
+  .del{background:none;border:none;color:var(--muted);font-size:15px;line-height:1;padding:2px 4px}
+  .del:hover{color:var(--crit)}
+  .empty{font-size:12.5px;color:var(--muted);text-align:center;padding:14px 0}
+
+  .report{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;background:var(--surface-2);
+    border:1px solid var(--line);border-radius:10px;padding:12px;max-height:420px;overflow:auto;margin-top:12px}
+
+  footer{color:var(--muted);font-size:12px;border-top:1px solid var(--line);margin-top:28px;padding-block:18px 30px}
+  footer .wrap{display:flex;flex-direction:column;gap:6px}
+
+  #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:var(--ink);color:var(--bg);
+    padding:9px 16px;border-radius:999px;font-size:13px;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;
+    pointer-events:none;z-index:60}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
+
+  @media (max-width:820px){
+    .cols{grid-template-columns:1fr}
+    .gate .grid{grid-template-columns:1fr}
+    aside.side{position:static}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<header class="app">
+  <div class="wrap app-in">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2l7 3v6c0 4.4-3 8.3-7 9-4-.7-7-4.6-7-9V5z"/><path d="M9.2 12.2l2 2 3.6-4"/>
+      </svg>
+      <span>Analyst Workbench<small>Authorized security testing</small></span>
+    </div>
+    <span class="spacer"></span>
+    <span class="pill warn" title="This tool is for authorized testing only">Authorized use only</span>
+    <button class="icon-btn" id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <section class="lead">
+    <h1>Drive the security agents through an authorized engagement</h1>
+    <p>Enter a target you are authorized to test, then work the escalation levels below. Each level gives you the
+    methodology, safe test payloads, the matching Burp Suite step, and a one-click prompt to hand the
+    <code>cybersecurity-analyst</code> agent. Coverage and findings are saved in your browser; export a report when done.
+    This page plans, tracks, and generates prompts — it never sends traffic to the target itself.</p>
+  </section>
+
+  <!-- Authorization gate -->
+  <section class="gate" id="gate">
+    <h2>🔒 Level 0 — Authorization &amp; scope</h2>
+    <div class="grid">
+      <label class="fld target-field">Target (URL / host / scope)
+        <input type="text" id="target" placeholder="https://app.example.com  — authorized in-scope host only" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="fld">Program / engagement (optional)
+        <input type="text" id="program" placeholder="e.g. Example VDP on HackerOne" autocomplete="off">
+      </label>
+    </div>
+    <div class="confirm">
+      <input type="checkbox" id="authz">
+      <label for="authz">I confirm I own this target or it is explicitly within an authorized bug-bounty / VDP / pentest
+        scope, and I will follow the program's rules of engagement — staying in scope, respecting rate limits,
+        avoiding denial-of-service, and keeping tests non-destructive.</label>
+    </div>
+    <div class="gate-actions">
+      <button class="btn" id="unlock" disabled>Unlock workbench</button>
+      <button class="btn ghost" id="reset" hidden>Change target</button>
+      <span class="gate-status" id="gstatus">Enter a target and confirm authorization to begin.</span>
+    </div>
+  </section>
+
+  <div class="cols">
+    <main class="work locked" id="work" aria-live="polite">
+      <nav class="levels" id="levels" role="tablist" aria-label="Escalation levels"></nav>
+      <div id="panel"></div>
+    </main>
+
+    <aside class="side">
+      <div class="card">
+        <h3>Coverage — continuous digging</h3>
+        <div class="meter"><span id="covbar"></span></div>
+        <div class="cov-num"><b id="covpct">0%</b><span id="covcount">0 / 0 checks</span></div>
+      </div>
+
+      <div class="card">
+        <h3>Log a finding</h3>
+        <div class="find-form">
+          <input type="text" id="f-title" placeholder="Finding title (e.g. Blind SQLi in /search?q)">
+          <div class="row">
+            <select id="f-class" aria-label="Vulnerability class"></select>
+            <select id="f-sev" aria-label="Severity">
+              <option value="critical">Critical</option><option value="high">High</option>
+              <option value="medium" selected>Medium</option><option value="low">Low</option>
+              <option value="info">Info</option>
+            </select>
+          </div>
+          <div class="row">
+            <input type="text" id="f-loc" placeholder="Endpoint / parameter">
+            <input type="text" id="f-cvss" placeholder="CVSS (opt.)">
+          </div>
+          <button class="btn" id="f-add">Add finding</button>
+        </div>
+        <ul class="findings" id="findings"></ul>
+      </div>
+
+      <div class="card">
+        <h3>Export</h3>
+        <div class="genrow">
+          <button class="btn ghost" data-action="kickoff">Copy engagement prompt</button>
+          <button class="btn ghost" data-action="report-md">Copy report (MD)</button>
+          <button class="btn ghost" data-action="report-json">Copy JSON</button>
+        </div>
+        <pre class="report" id="report" hidden></pre>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<footer><div class="wrap">
+  <span>Analyst Workbench drives the <code>cybersecurity-analyst</code>, <code>senior-security-analyst</code>, and
+  <code>threat-modeling-expert</code> agents via the <code>bug-bounty-methodology</code> and <code>burp-suite</code> skills in <code>.claude/</code>.</span>
+  <span><b>Authorized use only.</b> Test only assets you own or are explicitly permitted to test. Keep tests
+  non-destructive, minimize proof-of-concept, never access real user data, and disclose responsibly.</span>
+</div></footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- data ---------- */
+var LEVELS = [
+  { id:'l1', tag:'L1', name:'Recon', title:'Recon & asset discovery',
+    obj:'Map everything in scope before touching it: subdomains, hosts, endpoints, parameters, technologies. Passive first, then active — throttled and in-scope.',
+    burp:'burp-suite/references/02-proxy-and-target.md, 08-tools-and-utilities.md',
+    method:'bug-bounty-methodology/references/02-recon-and-asset-discovery.md',
+    checks:['Enumerate in-scope subdomains/hosts (cert transparency, DNS) and confirm each is in scope',
+      'Fingerprint tech stack, frameworks, WAF/CDN','Crawl + content discovery for endpoints and directories',
+      'Mine parameters (Param Miner) and analyse JS for endpoints/secrets','Locate API surfaces: REST, GraphQL, swagger/openapi'],
+    prompt:'Perform authorized recon on {{t}}. Enumerate in-scope hosts, fingerprint the stack, discover endpoints/parameters (crawl, content discovery, JS analysis), and locate API surfaces. Passive-first, throttled, in-scope only. Output an asset + endpoint inventory to feed attack-surface mapping.' },
+  { id:'l2', tag:'L2', name:'Map', title:'Attack-surface mapping',
+    obj:'Turn the inventory into a prioritized test plan: features, roles, trust boundaries, and where user input reaches sensitive sinks.',
+    burp:'burp-suite/references/02-proxy-and-target.md (Site map, Organizer)',
+    method:'bug-bounty-methodology/references/03-attack-surface-mapping.md',
+    checks:['Catalogue features and auth states (anon / user / admin)','Identify roles, tenancy, and state-changing actions',
+      'Flag sensitive functions: login, register, reset, profile, payments, upload, admin','Trace where user input reaches a sink',
+      'Prioritize highest-impact endpoints and build the test backlog'],
+    prompt:'From the recon inventory of {{t}}, build a prioritized attack-surface map: features, roles/auth states, trust boundaries, state-changing actions, and user-input-to-sink flows. Produce a ranked test backlog focused on the highest-impact endpoints.' },
+  { id:'l3', tag:'L3', name:'Scan', title:'Automated scan triage',
+    obj:'Run an authenticated Burp scan (Pro/DAST) and triage results — verify real issues, discard false positives, and use Collaborator for out-of-band checks.',
+    burp:'burp-suite/references/04-scanner-and-dast.md',
+    method:'bug-bounty-methodology/references/06 through 11',
+    checks:['Configure an authenticated scan (recorded login) scoped to authorized hosts','Run crawl + audit (passive + active)',
+      'Triage each issue: reproduce, rate confidence, drop false positives','Confirm blind/OOB issues via Burp Collaborator',
+      'Feed confirmed issues into the findings log'],
+    prompt:'Triage a Burp Suite DAST scan of the authorized target {{t}}. For each reported issue, reproduce it, judge confidence, eliminate false positives, and confirm blind/OOB cases via Collaborator. Return only verified issues with evidence.' },
+  { id:'l4', tag:'L4', name:'Manual', title:'Manual testing by vulnerability class', vclasses:true,
+    obj:'The core of the engagement. Work each vulnerability class by hand with safe confirmation payloads. Expand a class for its checklist, payloads, Burp step, and agent prompt.',
+    burp:'burp-suite/references/03,04,05,06,08',
+    method:'bug-bounty-methodology/references/04 through 10' },
+  { id:'l5', tag:'L5', name:'Logic', title:'Business logic & chaining',
+    obj:'Go beyond single bugs: abuse workflows, race conditions, and chain lower-severity issues into real impact.',
+    burp:'burp-suite/references/03-repeater-and-intruder.md (grouped/parallel send)',
+    method:'bug-bounty-methodology/references/10-business-logic-and-race.md',
+    checks:['Model the intended workflow, then test each deviation/step-skip','Test race conditions (single-packet / parallel send): double-spend, one-time-use reuse',
+      'Manipulate price / quantity / currency / coupon logic (test accounts, minimal amounts)','Chain findings (e.g. IDOR + weak reset) into an account-takeover path',
+      'Re-check access control on every state-changing action'],
+    prompt:'Test {{t}} for business-logic flaws and chains: workflow/step bypass, race conditions (single-packet send), price/quantity/coupon abuse, and combining lower-severity issues into higher impact (e.g. IDOR + reset -> ATO). Use test accounts and minimal amounts; keep it non-destructive.' },
+  { id:'l6', tag:'L6', name:'Verify', title:'Triage & verification',
+    obj:'Before reporting: reproduce reliably, reduce to a minimal non-destructive PoC, confirm real impact, and dedupe.',
+    burp:'burp-suite/references/03-repeater-and-intruder.md',
+    method:'bug-bounty-methodology/references/12-triage-verification-reporting.md',
+    checks:['Reproduce each finding reliably from a clean session','Reduce to the smallest non-destructive PoC',
+      'Confirm real business impact (not just theoretical)','Assign CVSS 3.1/4.0 + severity','Deduplicate against known issues and your own findings'],
+    prompt:'For each logged finding on {{t}}, verify: reproduce from a clean session, minimize the PoC (non-destructive), confirm concrete impact, assign CVSS/severity, and check for duplicates. Flag any that do not hold up.' },
+  { id:'l7', tag:'L7', name:'Report', title:'Report & export', report:true,
+    obj:'Produce a clear report per finding — title, affected asset, steps to reproduce, PoC, impact, remediation — and export the log.',
+    burp:'burp-suite/references/04-scanner-and-dast.md (report export)',
+    method:'bug-bounty-methodology/references/12 & 13-master-checklist.md',
+    checks:['Write each report: title, asset, steps, PoC, impact, remediation','Confirm end-to-end coverage against the master checklist',
+      'Follow the program safe-harbor + disclosure terms'],
+    prompt:'Draft submission-ready reports for the verified findings on {{t}}. For each: clear title, affected asset, numbered steps to reproduce, minimal PoC, business impact, and concrete remediation. Then summarize residual coverage gaps.' }
+];
+
+var VCLASSES = [
+  { id:'sqli', name:'SQL injection', feat:true,
+    look:['Parameters used in queries: search, filters, id/sort, login, JSON fields',
+      'DB errors or content/length changes when you add a quote','Response-time changes on time-based payloads'],
+    burp:'burp-suite/references/03-repeater-and-intruder.md, 04-scanner-and-dast.md',
+    groups:{
+      'Detect (probe)':["'", '"', "')", "';", "' -- -", "1' ORDER BY 1-- -"],
+      'Boolean-based blind':["' AND 1=1-- -   (true)", "' AND 1=2-- -   (false)", "' OR '1'='1'-- -", "1 AND 1=1", "1 AND 1=2"],
+      'Time-based blind (short sleeps)':["' AND SLEEP(5)-- -            (MySQL)", "'; SELECT pg_sleep(5)-- -      (Postgres)", "' AND (SELECT 5 FROM (SELECT SLEEP(5))a)-- -", "'; WAITFOR DELAY '0:0:5'-- -   (MSSQL)"],
+      'Union (minimal proof only)':["' ORDER BY 5-- -", "' UNION SELECT NULL,NULL-- -", "' UNION SELECT version(),current_user()-- -"],
+      'sqlmap handoff (authorized, low risk)':['sqlmap -u "{{t}}" --batch --level=2 --risk=1 --technique=BEUST --dbs']
+    },
+    note:'Confirmation only. Never run destructive queries (no DROP/DELETE/UPDATE). Prove it with version()/current_user(), not by reading real user data. Keep sleeps short and requests throttled.',
+    prompt:'Test {{t}} for SQL injection. From the mapped attack surface, list every parameter that reaches a query; for each, attempt non-destructive detection (error-based, boolean blind, time-based blind with short sleeps, UNION), confirm with version()/current_user() only, and use Collaborator for OOB. Report parameter, technique, DBMS, CVSS, and remediation (parameterized queries). No destructive statements; stay in scope.' },
+  { id:'access', name:'Access control / IDOR',
+    look:['Object IDs in URLs/bodies you can change','Actions that lack a per-object owner check','Admin functions reachable by lower-priv users'],
+    burp:'burp-suite/references/05-auth-and-session-testing.md (Autorize, Auth Analyzer)',
+    groups:{'Method':['Capture as high-priv user -> replay as low-priv / other user (Autorize)','Increment / swap object IDs and UUIDs','Force-browse admin endpoints as a normal user','Test mass assignment: add role/isAdmin fields to requests']},
+    note:'Prove access with a minimal, non-sensitive object. Do not read or modify other real users’ data beyond the minimum needed to demonstrate the flaw.',
+    prompt:'Test {{t}} for broken access control and IDOR/BOLA. Enumerate objects as a high-priv account and replay as a low-priv/other account (Autorize), test horizontal/vertical escalation, forced browsing, and mass assignment. Non-destructive minimal PoC; report with CVSS and remediation.' },
+  { id:'auth', name:'Auth, session & JWT',
+    look:['Username/account enumeration on login/register/reset','Weak reset tokens, missing rate limits, MFA gaps','JWT alg/claims handling; cookie flags; session invalidation'],
+    burp:'burp-suite/references/05-auth-and-session-testing.md, 08 (Sequencer)',
+    groups:{'Checks':['Account enumeration via response/timing differences (Intruder grep)','Password-reset: token predictability (Sequencer), host-header injection, no-old-password','MFA/OTP bypass and brute force (lockout-aware, authorized)','JWT: alg=none, alg confusion, weak secret, jwk/jku/kid injection','Session: cookie flags, fixation, invalidation on logout/reset']},
+    note:'Brute force and OTP testing only where authorized and lockout-aware. Use test accounts you control.',
+    prompt:'Test authentication/session/JWT on {{t}}: account enumeration, password-reset flaws (token randomness via Sequencer, host-header injection), MFA bypass, JWT attacks (alg/jwk/jku), and session management (cookie flags, fixation, invalidation). Use test accounts, be lockout-aware, report with CVSS and fixes.' },
+  { id:'xss', name:'XSS & client-side',
+    look:['Reflected input in HTML/JS/attribute contexts','Stored input rendered to other users','DOM sinks: innerHTML, eval, location, postMessage'],
+    burp:'burp-suite/references/08-tools-and-utilities.md (DOM Invader), 03',
+    groups:{'Reflected/stored probes':['<x id=inj>','"><svg onload=alert(1)>',"'><img src=x onerror=alert(1)>",'javascript:alert(1)'],'DOM & related':['DOM Invader: enable and browse to trace sinks','postMessage: test cross-origin message handlers','CORS: test reflected Origin + credentials','Open redirect: ?next=https://evil.example']},
+    note:'Use a benign marker (alert(1) or a DNS callback), never a payload that harms real users or steals real sessions.',
+    prompt:'Test {{t}} for XSS (reflected/stored/DOM) and related client-side issues (CORS misconfig, open redirect, postMessage). Use DOM Invader for sinks; prove with a benign marker only. Report context, injection point, CVSS, and remediation (output encoding, CSP).' },
+  { id:'ssrf', name:'SSRF & server-side',
+    look:['Parameters taking URLs/hosts (webhooks, import, preview, image fetch)','XML input (XXE); file uploads; path parameters'],
+    burp:'burp-suite/references/04, 08 (Collaborator)',
+    groups:{'Probes (OOB via Collaborator)':['url=http://<COLLAB-ID>.oastify.com','XXE: external entity -> <COLLAB-ID>.oastify.com','Path traversal: ../../etc/hostname (read a harmless file only)','Upload: content/extension bypass to a benign test file']},
+    note:'Use your own Collaborator payload. Do not pivot into internal/cloud-metadata systems beyond a single harmless proof; never exfiltrate data.',
+    prompt:'Test {{t}} for SSRF and server-side issues (XXE, deserialization, file upload, path traversal). Confirm blind cases via Collaborator with a fixed non-PII marker; keep any proof to a single harmless read. Report with CVSS and remediation.' },
+  { id:'api', name:'API & GraphQL',
+    look:['REST object/function-level authz (BOLA/BFLA)','GraphQL introspection, aliases/batching','Excessive data exposure, mass assignment, old API versions'],
+    burp:'burp-suite/references/03,05,06 (InQL)',
+    groups:{'Checks':['BOLA/BFLA: access another user’s or an admin object/function','GraphQL introspection: map the schema (InQL)','Alias/batching to bypass rate limits or brute-force','Excessive data exposure: inspect full JSON responses','Mass assignment: send extra privileged fields']},
+    note:'Map to the OWASP API Top 10. Same non-destructive, minimal-PoC rules apply.',
+    prompt:'Test the API/GraphQL surface of {{t}} against the OWASP API Top 10: BOLA/BFLA, introspection, alias/batching abuse, excessive data exposure, and mass assignment. Non-destructive; report each with CVSS and remediation.' }
+];
+
+/* ---------- state ---------- */
+var KEY='sa-workbench-v1';
+var state={target:'',program:'',authorized:false,active:'l1',checks:{},findings:[]};
+function load(){ try{var r=localStorage.getItem(KEY); if(r){state=Object.assign(state,JSON.parse(r));}}catch(e){} }
+function save(){ try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){} }
+load();
+
+/* ---------- helpers ---------- */
+function $(s,r){return (r||document).querySelector(s);}
+function el(t,c,h){var e=document.createElement(t); if(c)e.className=c; if(h!=null)e.innerHTML=h; return e;}
+function esc(s){return String(s).replace(/[&<>"]/g,function(m){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m];});}
+function tgt(){return state.target || '<TARGET>';}
+function fill(s){return String(s).replace(/\{\{t\}\}/g, tgt());}
+var toastT;
+function toast(msg){var t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(function(){t.classList.remove('show');},1600);}
+function copy(text){
+  var ok=function(){toast('Copied to clipboard');};
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(ok,fallback); return;} }catch(e){}
+  fallback();
+  function fallback(){ try{var ta=el('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); ok();}catch(e){toast('Copy failed — select the text manually');} }
+}
+
+/* ---------- gate ---------- */
+var elTarget=$('#target'), elProg=$('#program'), elAuthz=$('#authz'), elUnlock=$('#unlock'),
+    elReset=$('#reset'), elStatus=$('#gstatus'), elWork=$('#work');
+elTarget.value=state.target; elProg.value=state.program; elAuthz.checked=false;
+function gateSync(){ elUnlock.disabled=!(elTarget.value.trim() && elAuthz.checked); }
+function applyAuth(){
+  if(state.authorized && state.target){
+    elWork.classList.remove('locked'); elReset.hidden=false; elUnlock.hidden=true;
+    elTarget.disabled=true; elProg.disabled=true; elAuthz.checked=true; elAuthz.disabled=true;
+    elStatus.innerHTML='Authorized target: <b>'+esc(state.target)+'</b>'+(state.program?' · '+esc(state.program):'');
+  }else{
+    elWork.classList.add('locked'); elReset.hidden=true; elUnlock.hidden=false;
+    elTarget.disabled=false; elProg.disabled=false; elAuthz.disabled=false;
+  }
+}
+elTarget.addEventListener('input',gateSync);
+elAuthz.addEventListener('change',gateSync);
+elUnlock.addEventListener('click',function(){
+  state.target=elTarget.value.trim(); state.program=elProg.value.trim(); state.authorized=true; save(); applyAuth();
+  toast('Workbench unlocked'); renderAll();
+});
+elReset.addEventListener('click',function(){ state.authorized=false; save(); applyAuth(); });
+gateSync(); applyAuth();
+
+/* ---------- levels nav ---------- */
+function renderLevels(){
+  var nav=$('#levels'); nav.innerHTML='';
+  LEVELS.forEach(function(L){
+    var b=el('button','lvl','<span class="t">'+L.tag+'</span><span class="n">'+esc(L.name)+'</span>');
+    b.setAttribute('role','tab'); b.setAttribute('aria-selected', state.active===L.id ? 'true':'false');
+    b.addEventListener('click',function(){ state.active=L.id; save(); renderLevels(); renderPanel(); });
+    nav.appendChild(b);
+  });
+}
+
+/* ---------- panel ---------- */
+function chkKey(scope,i){return scope+':'+i;}
+function isChecked(k){return !!state.checks[k];}
+function renderChecklist(scope,items){
+  var ul=el('ul','check');
+  items.forEach(function(txt,i){
+    var k=chkKey(scope,i), id='c_'+k.replace(/[^a-z0-9]/gi,'_');
+    var li=el('li'); var cb=el('input'); cb.type='checkbox'; cb.id=id; cb.checked=isChecked(k);
+    cb.addEventListener('change',function(){ if(cb.checked)state.checks[k]=1; else delete state.checks[k]; save(); renderCoverage(); });
+    var lb=el('label',null,esc(txt)); lb.setAttribute('for',id);
+    li.appendChild(cb); li.appendChild(lb); ul.appendChild(li);
+  });
+  return ul;
+}
+function payloadBlock(text){
+  var d=el('div','payload'); d.appendChild(document.createTextNode(fill(text)));
+  var b=el('button','cp','copy'); b.addEventListener('click',function(){copy(fill(text));}); d.appendChild(b);
+  return d;
+}
+function genButton(promptText,label){
+  var b=el('button','btn',label||'Generate agent prompt');
+  b.addEventListener('click',function(){ copy(buildPrompt(promptText)); });
+  return b;
+}
+function buildPrompt(body){
+  var head='Use the cybersecurity-analyst agent (with the bug-bounty-methodology and burp-suite skills) on the AUTHORIZED, in-scope target '+tgt()+'.'+
+    (state.program?(' Program: '+state.program+'.'):'')+'\n\nTask: ';
+  var tail='\n\nConstraints: stay strictly in scope; respect rate limits; no DoS; non-destructive only; minimal PoC; do not access real user data beyond what a minimal proof requires. Log each confirmed issue with endpoint, technique, CVSS and remediation.';
+  return head+fill(body)+tail;
+}
+
+function renderPanel(){
+  var L=LEVELS.filter(function(x){return x.id===state.active;})[0]; var p=$('#panel'); p.innerHTML='';
+  var panel=el('section','panel');
+  panel.appendChild(el('h2',null,L.tag+' · '+esc(L.title)));
+  panel.appendChild(el('p','obj',esc(L.obj)));
+  var rl=el('p','refline','Method: <b>'+esc(L.method||'')+'</b><br>Burp: <b>'+esc(L.burp||'')+'</b>');
+  panel.appendChild(rl);
+
+  if(L.checks){
+    panel.appendChild(el('div','sec-h','Checklist'));
+    panel.appendChild(renderChecklist(L.id,L.checks));
+  }
+  if(L.prompt){
+    var gr=el('div','genrow'); gr.appendChild(genButton(L.prompt,'Copy prompt for this level')); panel.appendChild(gr);
+  }
+
+  if(L.vclasses){
+    VCLASSES.forEach(function(V){
+      var det=el('details','vclass'+(V.feat?' feat':'')); if(V.feat)det.open=true;
+      var sum=el('summary',null,(V.feat?'<span class="tag-feat">Featured</span> ':'')+esc(V.name)+'<span class="chev">▾</span>');
+      det.appendChild(sum);
+      var body=el('div','body');
+      body.appendChild(el('div','sec-h','What to look for'));
+      var ul=el('ul','look'); V.look.forEach(function(x){ul.appendChild(el('li',null,esc(x)));}); body.appendChild(ul);
+      body.appendChild(el('div','sec-h','Checklist'));
+      body.appendChild(renderChecklist('cls_'+V.id, Object.keys(V.groups)));
+      body.appendChild(el('div','sec-h','Safe test payloads'));
+      Object.keys(V.groups).forEach(function(g){
+        var d=el('details','grp'); var s=el('summary',null,esc(g)); d.appendChild(s);
+        V.groups[g].forEach(function(pl){ d.appendChild(payloadBlock(pl)); }); body.appendChild(d);
+      });
+      if(V.note) body.appendChild(el('div','note','<b>Safety:</b> '+esc(V.note)));
+      body.appendChild(el('div','refline','Burp: <b>'+esc(V.burp)+'</b>'));
+      var gr2=el('div','genrow'); gr2.appendChild(genButton(V.prompt,'Copy '+V.name+' prompt for the agent')); body.appendChild(gr2);
+      det.appendChild(body); panel.appendChild(det);
+    });
+  }
+
+  if(L.report){
+    panel.appendChild(el('div','sec-h','Report preview'));
+    var pre=el('pre','report'); pre.id='rep2'; pre.textContent=buildReportMD(); panel.appendChild(pre);
+    var gr3=el('div','genrow');
+    var b1=el('button','btn','Copy report (Markdown)'); b1.addEventListener('click',function(){copy(buildReportMD());});
+    var b2=el('button','btn ghost','Copy findings (JSON)'); b2.addEventListener('click',function(){copy(JSON.stringify(exportObj(),null,2));});
+    gr3.appendChild(b1); gr3.appendChild(b2); panel.appendChild(gr3);
+  }
+  p.appendChild(panel);
+}
+
+/* ---------- coverage ---------- */
+function totalChecks(){
+  var n=0; LEVELS.forEach(function(L){ if(L.checks)n+=L.checks.length; });
+  VCLASSES.forEach(function(V){ n+=Object.keys(V.groups).length; }); return n;
+}
+function doneChecks(){ return Object.keys(state.checks).length; }
+function renderCoverage(){
+  var tot=totalChecks(), done=Math.min(doneChecks(),tot), pct=tot?Math.round(done/tot*100):0;
+  $('#covbar').style.width=pct+'%'; $('#covpct').textContent=pct+'%'; $('#covcount').textContent=done+' / '+tot+' checks';
+}
+
+/* ---------- findings ---------- */
+function classOptions(){
+  var sel=$('#f-class'); sel.innerHTML='';
+  var opts=[['','— class —']].concat(VCLASSES.map(function(V){return [V.id,V.name];})).concat([['logic','Business logic'],['disclosure','Disclosure / misconfig'],['other','Other']]);
+  opts.forEach(function(o){ var op=el('option'); op.value=o[0]; op.textContent=o[1]; sel.appendChild(op); });
+}
+function classLabel(id){ var v=VCLASSES.filter(function(x){return x.id===id;})[0]; if(v)return v.name;
+  return {logic:'Business logic',disclosure:'Disclosure / misconfig',other:'Other'}[id]||'—'; }
+function addFinding(){
+  var t=$('#f-title').value.trim(); if(!t){toast('Give the finding a title');return;}
+  state.findings.unshift({ title:t, cls:$('#f-class').value, sev:$('#f-sev').value,
+    loc:$('#f-loc').value.trim(), cvss:$('#f-cvss').value.trim(), ts:new Date().toISOString().slice(0,10) });
+  $('#f-title').value=''; $('#f-loc').value=''; $('#f-cvss').value=''; save(); renderFindings();
+  if(state.active==='l7')renderPanel(); toast('Finding logged');
+}
+function renderFindings(){
+  var ul=$('#findings'); ul.innerHTML='';
+  if(!state.findings.length){ ul.appendChild(el('li','empty','No findings yet. Log confirmed issues as you go.')); return; }
+  state.findings.forEach(function(f,i){
+    var li=el('li','finding');
+    li.appendChild(el('span','sev '+f.sev));
+    var m=el('div','fmain');
+    m.appendChild(el('div','ft',esc(f.title)));
+    var meta=el('div','fm');
+    meta.appendChild(el('span','chip '+f.sev,esc(f.sev)));
+    if(f.cls)meta.appendChild(el('span','chip',esc(classLabel(f.cls))));
+    if(f.loc)meta.appendChild(el('span',null,esc(f.loc)));
+    if(f.cvss)meta.appendChild(el('span',null,'CVSS '+esc(f.cvss)));
+    m.appendChild(meta); li.appendChild(m);
+    var del=el('button','del','×'); del.title='Delete'; del.addEventListener('click',function(){ state.findings.splice(i,1); save(); renderFindings(); if(state.active==='l7')renderPanel(); });
+    li.appendChild(del); ul.appendChild(li);
+  });
+}
+
+/* ---------- export ---------- */
+function exportObj(){ return { target:state.target, program:state.program, generated:new Date().toISOString(),
+  coverage:{done:Math.min(doneChecks(),totalChecks()),total:totalChecks()}, findings:state.findings }; }
+function buildReportMD(){
+  var o=exportObj(); var L=['# Security assessment — '+(o.target||'<target>')];
+  if(o.program)L.push('**Program:** '+o.program);
+  L.push('**Generated:** '+o.generated.slice(0,10)+'  ·  **Coverage:** '+o.coverage.done+'/'+o.coverage.total+' checks');
+  L.push('\n> Authorized testing only. Findings below were confirmed non-destructively with minimal proof-of-concept.\n');
+  L.push('## Findings ('+o.findings.length+')');
+  if(!o.findings.length){ L.push('_No findings logged yet._'); }
+  var order={critical:0,high:1,medium:2,low:3,info:4};
+  o.findings.slice().sort(function(a,b){return order[a.sev]-order[b.sev];}).forEach(function(f,i){
+    L.push('\n### '+(i+1)+'. '+f.title+'  ['+f.sev.toUpperCase()+']');
+    var meta=[]; if(f.cls)meta.push('Class: '+classLabel(f.cls)); if(f.loc)meta.push('Location: '+f.loc);
+    if(f.cvss)meta.push('CVSS: '+f.cvss); meta.push('Logged: '+f.ts);
+    L.push('- '+meta.join('  |  '));
+    L.push('- **Steps to reproduce:** _add steps_');
+    L.push('- **Impact:** _describe impact_');
+    L.push('- **Remediation:** _recommend fix_');
+  });
+  L.push('\n---\n_Generated with the Analyst Workbench. Verify each item against bug-bounty-methodology/references/13-master-checklist.md before submitting._');
+  return L.join('\n');
+}
+function kickoff(){
+  var body='Run a full authorized engagement against '+tgt()+', working the methodology end to end: '+
+    'L1 recon & asset discovery, L2 attack-surface mapping, L3 automated scan triage, '+
+    'L4 manual testing of every vulnerability class (start with SQL injection, then access control/IDOR, '+
+    'auth/session/JWT, XSS/client-side, SSRF/server-side, API/GraphQL), L5 business logic & chaining, '+
+    'L6 verification, and L7 reporting. Keep digging: after each pass, re-map newly discovered surface and repeat '+
+    'until coverage is exhausted. Follow bug-bounty-methodology/SKILL.md and the matching burp-suite references at each step.';
+  copy(buildPrompt(body));
+}
+
+/* ---------- events + boot ---------- */
+$('#f-add').addEventListener('click',addFinding);
+$('#f-title').addEventListener('keydown',function(e){if(e.key==='Enter')addFinding();});
+document.addEventListener('click',function(e){
+  var a=e.target.closest('[data-action]'); if(!a)return; var act=a.getAttribute('data-action');
+  if(act==='kickoff')kickoff();
+  else if(act==='report-md')copy(buildReportMD());
+  else if(act==='report-json')copy(JSON.stringify(exportObj(),null,2));
+});
+
+/* theme */
+(function(){
+  var stored; try{stored=localStorage.getItem('sa-theme');}catch(e){}
+  if(stored)document.documentElement.setAttribute('data-theme',stored);
+  $('#theme').addEventListener('click',function(){
+    var cur=document.documentElement.getAttribute('data-theme');
+    if(!cur){ cur=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'; }
+    var next=cur==='dark'?'light':'dark';
+    document.documentElement.setAttribute('data-theme',next);
+    try{localStorage.setItem('sa-theme',next);}catch(e){}
+  });
+})();
+
+function renderAll(){ renderLevels(); renderPanel(); renderCoverage(); renderFindings(); }
+classOptions(); renderAll();
+</script>
