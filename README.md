@@ -16,7 +16,7 @@ Claude Code loads them automatically when you open this repo.
 | `.claude/commands/security-dependencies.md` | `/security-dependencies` | Dependency CVE scan and SBOM |
 | `.claude/commands/security-hardening.md` | `/security-hardening` | Multi-phase hardening workflow |
 | `.claude/skills/burp-suite/*` | Skill | Comprehensive Burp Suite reference — setup, proxy/scope, Repeater/Intruder, DAST, auth/session/access-control testing, extensions, automation, utilities, resources (10 files, ~5k lines) |
-| `.claude/skills/bug-bounty-methodology/*` | Skill | Authorized bug-bounty methodology — scope gate, recon, attack-surface mapping, every web/API vuln class, triage & reporting (14 files); methodology only, no live-target automation |
+| `.claude/skills/bug-bounty-methodology/*` | Skill | Authorized bug-bounty methodology — scope gate, recon, attack-surface mapping, every web/API vuln class, triage & reporting, Kali Linux toolkit & real-world incident case studies (16 files); methodology only, no live-target automation |
 | `.claude/skills/*` | Skills | STRIDE, attack trees, mitigation mapping, security requirements, SAST setup |
 | `tools/security-analyst-workbench.html` | HTML UI | Workbench that drives the agents through an authorized engagement (recon→report), with SQLi/per-class steps, agent-prompt generation, coverage tracking & report export |
 

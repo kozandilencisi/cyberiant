@@ -382,6 +382,10 @@ var VCLASSES = [
     prompt:'Test the API/GraphQL surface of {{t}} against the OWASP API Top 10: BOLA/BFLA, introspection, alias/batching abuse, excessive data exposure, and mass assignment. Non-destructive; report each with CVSS and remediation.' }
 ];
 
+/* Kali CLI hints (kept simple — see references/14-kali-linux-toolkit.md) */
+var LCLI={l1:'subfinder, amass, dnsx, gau, httpx',l2:'katana, hakrawler, httpx',l3:'nuclei, nmap, whatweb, testssl.sh',l4:'sqlmap, dalfox, jwt_tool, ffuf, interactsh',l5:'Burp single-packet / Turbo Intruder',l6:'Burp Repeater, interactsh',l7:'Faraday / Dradis / notes'};
+var VCLI={sqli:'sqlmap, ghauri',access:'Autorize, ffuf',auth:'jwt_tool, hydra (authorized), Sequencer',xss:'dalfox, XSStrike, DOM Invader',ssrf:'interactsh, SSRFmap',api:'kiterunner, graphql-cop, InQL'};
+
 /* ---------- state ---------- */
 var KEY='sa-workbench-v1';
 var state={target:'',program:'',authorized:false,active:'l1',checks:{},findings:[]};
@@ -475,8 +479,9 @@ function renderPanel(){
   var panel=el('section','panel');
   panel.appendChild(el('h2',null,L.tag+' · '+esc(L.title)));
   panel.appendChild(el('p','obj',esc(L.obj)));
-  var rl=el('p','refline','Method: <b>'+esc(L.method||'')+'</b><br>Burp: <b>'+esc(L.burp||'')+'</b>');
-  panel.appendChild(rl);
+  var rlh='Method: <b>'+esc(L.method||'')+'</b><br>Burp: <b>'+esc(L.burp||'')+'</b>';
+  if(LCLI[L.id])rlh+='<br>Kali CLI: <b>'+esc(LCLI[L.id])+'</b>';
+  panel.appendChild(el('p','refline',rlh));
 
   if(L.checks){
     panel.appendChild(el('div','sec-h','Checklist'));
@@ -502,7 +507,7 @@ function renderPanel(){
         V.groups[g].forEach(function(pl){ d.appendChild(payloadBlock(pl)); }); body.appendChild(d);
       });
       if(V.note) body.appendChild(el('div','note','<b>Safety:</b> '+esc(V.note)));
-      body.appendChild(el('div','refline','Burp: <b>'+esc(V.burp)+'</b>'));
+      body.appendChild(el('div','refline','Burp: <b>'+esc(V.burp)+'</b>'+(VCLI[V.id]?'<br>Kali CLI: <b>'+esc(VCLI[V.id])+'</b>':'')));
       var gr2=el('div','genrow'); gr2.appendChild(genButton(V.prompt,'Copy '+V.name+' prompt for the agent')); body.appendChild(gr2);
       det.appendChild(body); panel.appendChild(det);
     });

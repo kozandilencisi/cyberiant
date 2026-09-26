@@ -1,6 +1,6 @@
 ---
 name: bug-bounty-methodology
-description: A structured methodology for AUTHORIZED web bug-bounty / VDP / pentest work - recon and asset discovery, attack-surface mapping, and systematic testing across every web and API vulnerability class (access control/IDOR, auth/session/JWT, registration/account-management, CSRF, injection, XSS/client-side, SSRF/server-side, API/GraphQL, business logic/race conditions, disclosure/misconfig/supply-chain), then verification and responsible reporting. Each class maps to the burp-suite skill workflow. Use ONLY against targets you own or that are explicitly in an authorized program scope. Use when planning or running authorized testing of a target, or triaging/reporting findings.
+description: A structured methodology for AUTHORIZED web bug-bounty / VDP / pentest work - recon and asset discovery, attack-surface mapping, and systematic testing across every web and API vulnerability class (access control/IDOR, auth/session/JWT, registration/account-management, CSRF, injection, XSS/client-side, SSRF/server-side, API/GraphQL, business logic/race conditions, disclosure/misconfig/supply-chain), then verification and responsible reporting, plus a Kali Linux toolkit reference and real-world incident/attack-type case studies. Each class maps to the burp-suite skill workflow. Use ONLY against targets you own or that are explicitly in an authorized program scope. Use when planning or running authorized testing of a target, or triaging/reporting findings.
 ---
 
 
@@ -91,6 +91,8 @@ Deeper, class-by-class methodology lives in `references/`. Each maps to the `bur
 | 11 | `references/11-disclosure-misconfig-takeover.md` | Information disclosure, verbose errors, secrets in JS/source maps, security misconfig, exposed admin/debug, subdomain takeover, vulnerable/leaked dependencies | `04-scanner-and-dast.md`, `02-proxy-and-target.md` |
 | 12 | `references/12-triage-verification-reporting.md` | Reproducing reliably, reducing to a minimal non-destructive PoC, evidence capture, false-positive elimination, CVSS/severity, deduplication, writing a clear report, coordinated disclosure, retest | `03-repeater-and-intruder.md` (Repeater), `04-scanner-and-dast.md` (reporting/export) |
 | 13 | `references/13-master-checklist.md` | Single, phase-ordered coverage checklist pulling the key checks from every file in this skill, cross-referenced to both skills | all of the above |
+| 14 | `references/14-kali-linux-toolkit.md` | The Kali Linux tools that matter for web/API bug bounty, organized by phase (recon, discovery, scanning, injection, API, credentials, automation, reporting), each mapped to methodology and Burp | Burp complements the CLI tools |
+| 15 | `references/15-incidents-and-attack-types.md` | Lessons from real-world breaches (Equifax, Capital One, Log4Shell, MOVEit, Optus, Facebook, 2024/2025 API breaches), each tagged by class with how to find & prevent it; MITRE ATT&CK and CISA KEV anchors | maps every case to a class file above |
 
 ## Phase 1 - Authorize & scope
 
