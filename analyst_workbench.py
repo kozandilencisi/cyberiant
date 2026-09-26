@@ -185,6 +185,41 @@ def run_tool_capture(name, timeout):
     except Exception as e:
         return ("failed to run: %s" % e, True)
 
+def run_argv(argv, timeout):
+    """Run an explicit argv (used for structured tool modes like nuclei -jsonl)."""
+    if not shutil.which(argv[0]):
+        return ("", True)
+    try:
+        p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        return (p.stdout or "", False)
+    except subprocess.TimeoutExpired:
+        return ("[timed out]", True)
+    except Exception as e:
+        return (str(e), True)
+
+def parse_nuclei_jsonl(out):
+    """Parse `nuclei -jsonl` output into finding dicts."""
+    findings = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            o = json.loads(line)
+        except Exception:
+            continue
+        info = o.get("info", {}) or {}
+        findings.append({
+            "title": info.get("name") or o.get("template-id") or "nuclei match",
+            "vuln_class": (o.get("type") or "nuclei") + "/" + (o.get("template-id") or ""),
+            "severity": (info.get("severity") or "info").lower(),
+            "cvss": str((info.get("classification", {}) or {}).get("cvss-score", "") or ""),
+            "location": o.get("matched-at") or o.get("host") or "",
+            "evidence": ("nuclei %s — %s" % (o.get("template-id", ""), o.get("matched-at", "")))[:500],
+            "remediation": (info.get("remediation") or "")[:500],
+        })
+    return findings
+
 # ---------------------------------------------------------------- payload library (non-destructive detection)
 PAYLOADS = {
     "sqli": ["'", "\"", "' OR '1'='1", "') OR ('1'='1", "' AND 1=1-- -", "' AND 1=2-- -",
@@ -332,6 +367,25 @@ def add_finding(d):
              d.get("remediation", ""), d.get("status", "open")))
         _db.commit()
         return cur.lastrowid
+
+def add_finding_dedup(d):
+    """Insert a finding unless one with the same title+location already exists for this target."""
+    with _db_lock:
+        exists = _db.execute(
+            "SELECT 1 FROM findings WHERE target=? AND title=? AND IFNULL(location,'')=? LIMIT 1",
+            (STATE["target"], d.get("title", ""), d.get("location", "") or "")).fetchone()
+        if exists:
+            return None
+    return add_finding(d)
+
+def update_finding(fid, fields):
+    cols = [c for c in ("severity", "cvss", "status", "remediation") if c in fields]
+    if not cols:
+        return
+    with _db_lock:
+        _db.execute("UPDATE findings SET %s WHERE id=?" % ",".join(c + "=?" for c in cols),
+                    [fields[c] for c in cols] + [fid])
+        _db.commit()
 
 def list_findings():
     with _db_lock:
@@ -500,32 +554,86 @@ def analyze_and_record(text, emit):
         return obj.get("summary", raw)
     return raw
 
+def verify_findings(emit):
+    """One bounded Claude pass over recorded findings: set CVSS/severity, flag likely
+    false positives (status), and keep it deduped. Non-destructive; only annotates."""
+    fs = [f for f in list_findings() if f.get("target") == STATE["target"]][:40]
+    if not fs:
+        return
+    emit("line", "== verifying / scoring %d findings ==" % len(fs))
+    slim = [{"id": f["id"], "title": f["title"], "vuln_class": f["vuln_class"],
+             "severity": f["severity"], "location": f["location"], "evidence": (f["evidence"] or "")[:300]} for f in fs]
+    prompt = ("You are triaging findings from an authorized scan of %s. For each, judge if it is likely real "
+              "(vs a false positive/informational), assign CVSS 3.1 (0-10) and a severity "
+              "(critical/high/medium/low/info). Return ONLY JSON: "
+              '{"updates":[{"id":<int>,"severity":"..","cvss":"..","status":"verified|needs-review|false-positive"}]}\n\n'
+              "Findings:\n%s") % (STATE["target"], json.dumps(slim))
+    try:
+        resp = get_client().messages.create(model=STATE["model"], max_tokens=4000, system=SYS_ANALYST,
+                                            thinking={"type": "adaptive"}, messages=[{"role": "user", "content": prompt}])
+        raw = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+        obj = _extract_json(raw) or {}
+        for u in obj.get("updates", []):
+            try:
+                update_finding(int(u["id"]), {k: u[k] for k in ("severity", "cvss", "status") if k in u})
+            except Exception:
+                pass
+        emit("line", "scored %d findings" % len(obj.get("updates", [])))
+    except Exception as e:
+        emit("line", "verify skipped: %s" % e)
+
 def sweep(emit):
+    """AUTO pipeline: recon -> structured nuclei scan -> other tools -> Claude analysis -> verify/score."""
     combined = []
-    for group in ("Recon", "Scan", "Injection"):
-        emit("line", "== %s ==" % group)
-        for name, spec in TOOLS.items():
-            if spec["group"] != group:
-                continue
-            if not shutil.which(spec["bin"]):
-                emit("line", "  · skip %s (not installed)" % name)
-                continue
-            if spec["intrusive"] and not STATE["intrusive"]:
-                emit("line", "  · skip %s (enable intrusive to run)" % name)
-                continue
-            emit("tool", name)
-            out, _ = run_tool_capture(name, AGENT_TOOL_TIMEOUT)
-            emit("line", out[:1200])
-            combined.append("### %s\n%s" % (name, out[:6000]))
+    emit("line", "== Recon (chaining) ==")
+    for name in ("subfinder", "assetfinder", "whatweb", "httpx", "katana", "gau", "waybackurls"):
+        spec = TOOLS.get(name)
+        if not spec or not shutil.which(spec["bin"]):
+            emit("line", "  · skip %s (not installed)" % name); continue
+        if spec["intrusive"] and not STATE["intrusive"]:
+            emit("line", "  · skip %s (enable intrusive)" % name); continue
+        emit("tool", name)
+        out, _ = run_tool_capture(name, AGENT_TOOL_TIMEOUT)
+        emit("line", out[:900]); combined.append("### %s\n%s" % (name, out[:5000]))
+
+    emit("line", "== Vulnerability scan ==")
+    if STATE["intrusive"] and shutil.which("nuclei"):
+        emit("tool", "nuclei (structured)")
+        out, _ = run_argv(["nuclei", "-u", url_of(STATE["target"]), "-jsonl",
+                           "-severity", "info,low,medium,high,critical", "-silent"], RUN_TIMEOUT)
+        fnd = parse_nuclei_jsonl(out)
+        emit("line", "nuclei: %d results" % len(fnd))
+        for f in fnd:
+            if add_finding_dedup(f):
+                emit("finding", f)
+        combined.append("### nuclei\n" + out[:6000])
+    elif not STATE["intrusive"]:
+        emit("line", "  · nuclei needs intrusive testing enabled")
+
+    for name in ("naabu", "nmap", "nikto", "wpscan", "arjun", "ffuf", "feroxbuster", "sqlmap", "dalfox"):
+        spec = TOOLS.get(name)
+        if not spec or not shutil.which(spec["bin"]):
+            continue
+        if spec["intrusive"] and not STATE["intrusive"]:
+            continue
+        emit("tool", name)
+        out, _ = run_tool_capture(name, AGENT_TOOL_TIMEOUT)
+        emit("line", out[:900]); combined.append("### %s\n%s" % (name, out[:5000]))
+
     if not combined:
-        emit("line", "No tools were available to run. Install the recon/scan tools (see install_tools.sh) and enable intrusive testing.")
-    emit("line", "== analyzing all results with Claude … ==")
+        emit("line", "No tools available. Run install_tools.sh and enable intrusive testing.")
+    emit("line", "== Claude analysis ==")
+    summary = ""
     try:
         summary = analyze_and_record("\n\n".join(combined)[:150000] or "(no tool output)", emit)
-        emit("summary", summary)
     except Exception as e:
         emit("error", "analysis failed: %s" % e)
-    emit("done", "sweep complete")
+    try:
+        verify_findings(emit)
+    except Exception as e:
+        emit("error", "verify failed: %s" % e)
+    emit("summary", summary)
+    emit("done", "auto pipeline complete — see Findings + report")
 
 # ---------------------------------------------------------------- reports
 def report_md():
@@ -854,9 +962,9 @@ function view(){return $('#view')}
 function renderView(){var v=view();v.innerHTML='';({agent:aView,manual:mView,probe:pView,payloads:plView,findings:fView,kb:kView}[S.tab])(v)}
 
 function aView(v){var p=el('div','panel');
-  p.appendChild(el('div','grp','ONE-CLICK FULL SWEEP'));
-  var sw=el('div','actions');var sb=el('button','btn','▶ Run full sweep — dig everything');sb.id='sweep-btn';sb.onclick=runSweep;sw.appendChild(sb);p.appendChild(sw);
-  p.appendChild(el('div','status','Runs every installed recon → scan → injection tool against the authorized target, then Claude analyses all of it and tells you where to proceed, plus any weak points, leaks, exposed data or databases. Comprehensive but non-destructive and rate-limited. Enable "intrusive" for scan/injection tools.'));
+  p.appendChild(el('div','grp','AUTO — PUT THE URL, RUN EVERYTHING'));
+  var sw=el('div','actions');var sb=el('button','btn','▶ Auto: run the full pipeline');sb.id='sweep-btn';sb.onclick=runSweep;sw.appendChild(sb);p.appendChild(sw);
+  p.appendChild(el('div','status','Once a target is authorized, this chains recon → live-host probe → structured nuclei scan (auto-recorded as findings) → the rest of the toolset → Claude analysis (where to proceed, weak points, leaks, exposed data/databases) → verify & CVSS-score each finding. Comprehensive but non-destructive, rate-limited, scope-locked. Enable "intrusive" for scan/injection tools.'));
   var sres=el('div','analysis');sres.id='sweep-summary';sres.hidden=true;p.appendChild(sres);
   p.appendChild(el('div','grp','AUTONOMOUS AGENT'));
   var ms=el('div','mission');[['full','Full assessment'],['recon','Recon'],['auth','Auth & access control'],['injection','Injection'],['api','API / GraphQL']].forEach(function(m){var b=el('button','btn ghost sm',m[1]);b.onclick=function(){runAgent(m[0])};ms.appendChild(b)});p.appendChild(ms);
