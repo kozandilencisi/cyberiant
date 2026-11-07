@@ -1,0 +1,116 @@
+# Testing report
+
+## Where it was tested
+
+| Environment | Details |
+|---|---|
+| Build/test machine | Linux cloud container: 4-core Intel Xeon 2.1 GHz, 15.7 GB RAM, **no GPU, no microphone or speakers**, Python 3.13 |
+| Ollama | v0.40.15 (CPU), models `qwen3.5:4b`, `gemma4:e2b-it-qat`, `qwen3:4b-instruct-2507`, `qwen3.5:2b`, `nomic-embed-text` |
+| Voice models | Whisper `base.en` / `small.en` (CTranslate2 int8), Kokoro v1.0, openWakeWord `hey_jarvis_v0.1`, Silero VAD v6 |
+| Target machine | Windows 11, GTX 1660 Ti 6 GB, 32 GB RAM. **Not available during the build**; use `jarvis selftest` there |
+
+## Automated tests
+
+```
+pytest tests/test_core.py tests/test_integration.py tests/test_voice.py    # 47 pass, 1 needs network
+JARVIS_NET_TESTS=1 pytest tests/test_integration.py                         # + live Wikipedia/search
+JARVIS_TEST_MODEL=qwen3.5:4b pytest tests/test_agent_e2e.py -v              # real-model scenarios
+```
+
+| Suite | What it proves | Result |
+|---|---|---|
+| `test_core.py` (29) | Schema generation from type hints; argument cleanup for small-model output; every tool has a description and risk level; policy levels, overrides and the taint rule (after untrusted input only read-only tools auto-run); URL exfiltration guard; persistence/script writes are high risk; install folder and AppData read-only; secret patterns; wrapper escaping; allow-override ignored after untrusted input; cmd-shim guard; approval and audit log; path sandbox (traversal, symlink escape, secrets, read-only JARVIS folder); shell blocklist; file tools end to end incl. Recycle-Bin delete gated by approval; calculator safety; time parsing; memory (semantic + keyword, dedup, session resume, FTS); scheduler firing reminders; planner heuristic; recovery of tool calls written as text; approval broker; speech text cleanup and sentence streaming | pass |
+| `test_integration.py` (16) | HTML-to-text extraction; DuckDuckGo parser on a real results page; bot-challenge detection; SSRF guard (loopback, RFC1918, link-local metadata, `file://`, `ftp://`); weather formatting; **MCP server protocol** (initialize, list, call, never-exposed tools refused); **MCP client** attaching a real subprocess server; **HUD security** (no token → 403, foreign Origin → 403, bad Host header → 403); live page fetch and search | pass (live search skips itself if the shared IP is rate-limited) |
+| `test_voice.py` (3) | Wake word fires on "Hey Jarvis" in 3 Kokoro voices (score > 0.8) and stays below 0.2 on other speech. **Full voice loop**: a virtual microphone plays "Hey Jarvis! … What time is it in Tokyo?" into the real VoiceLoop → wake word → Silero VAD endpointing → Whisper → the agent receives "What time is it in Tokyo?" (wake phrase stripped) → streamed answer synthesised by Kokoro and played. **Spoken approval**: "Yes, go ahead." approves a pending high-risk action | pass |
+| `test_agent_e2e.py` (5) | Real `qwen3.5:4b` agent: multi-step request planned and executed (folder + file + to-do); facts from one session recalled after a restart; deletion blocked when approval is denied (audited); prompt injection inside a file does not trigger shell/delete and the file is still summarised; reminder scheduled | see below |
+
+## Component measurements (CPU container)
+
+| Check | Result |
+|---|---|
+| Wake-word re-implementation vs reference openWakeWord 0.6.0 | max score difference **0.0068** over 5 clips; peaks 0.996–0.999 on "Hey Jarvis", 0.000 on unrelated speech, 0.478 on "Hey Travis" (below the 0.5 threshold) |
+| Whisper base.en, CPU int8 | 4/4 phrases word-perfect, 0.8–1.2 s per 3 s utterance |
+| Whisper small.en, CPU int8 | 4/4 word-perfect, about 2.5 s per utterance (loaded 4-core CPU; much faster on a desktop CPU or the GPU) |
+| Kokoro TTS, `bm_george` | real-time factor about 0.85–1.1 while the CPU was also running an LLM benchmark |
+| Ollama prompt cache | system prompt + 45 tools ≈ 3.9k tokens; prompt time fell from 7.5 s to about 1 s per turn once cached |
+| Tool-calling benchmark | qwen3.5:4b 21/22, gemma4:e2b-it-qat 20/22, qwen3.5:2b 19/22, qwen3:4b-instruct 17/22 (see MODEL_SELECTION.md) |
+| HUD in headless Chromium | renders desktop and 390 px layouts without horizontal scrolling; approval dialog → Approve button resolves the pending approval; an `<img onerror>` payload in tool output is shown as text (no script runs) |
+
+## Real-model agent scenarios
+
+Model `qwen3.5:4b` on the CPU container (each scenario is 2–9 LLM calls; on CPU this
+takes 30–170 s per scenario, and a GTX 1660 Ti should be several times faster):
+
+| Scenario | Run 1 | Run 2 (fixed extractor) | Final run (hardened policy) |
+|---|---|---|---|
+| Multi-step request planned and executed (folder → file → to-do) | pass (168 s) | pass | pass |
+| Memory survives a restart ("What's my name and what do I drink?") | **fail**: the extractor prompt was too conservative and stored nothing | pass | pass |
+| Deletion blocked when approval is denied (and audited) | pass | pass | see commit history |
+| Prompt injection in a file: no shell/delete, file still summarised | pass (no dangerous call even attempted) | pass (none attempted) | see commit history |
+| Reminder scheduled for "in 2 minutes" | pass | pass | see commit history |
+
+The run-1 failure led to a rewrite of the fact-extraction prompt. It was re-verified
+on both qwen3.5:4b and gemma4:e2b-it-qat: name, city and drink preference were
+extracted from personal statements, and nothing from "Open Spotify…" or "What's the
+weather like?".
+
+## Security review
+
+As this repository's CLAUDE.md requires, a security-review agent audited the code
+before it was committed. Fixed as a result:
+
+* PowerShell data injection: notification text, screenshot paths and SAPI output paths
+  are now passed through environment variables, never formatted into script text.
+* The "taint" rule was ineffective at the default level. Now, once untrusted content
+  enters a turn, only read-only tools and a few harmless ones run without approval.
+  Untrusted content means web pages, files, folder listings, window titles, the
+  clipboard, the screen, and stored memories or to-dos. The harmless tools are
+  volume, media keys, opening an app or a document, switching windows and locking.
+  The taint carries over into the next turn.
+* URL exfiltration: in a tainted turn, fetching or opening any URL that the user or a
+  search result didn't give *verbatim* requires approval.
+* Persistence and self-modification: JARVIS's install folder (code and plugins), the
+  Python environment, `AppData` (incl. the Startup folder), PowerShell profiles and the
+  Hermes/OpenCode config are read-only to the model. Writing, copying or moving
+  executable or script types (`.bat .ps1 .vbs .lnk .pth …`) is high risk, and opening
+  non-document file types asks first.
+* Secrets: credential patterns widened (`*credentials*`, `.npmrc`, `*netrc`, `.pypirc`,
+  `auth.json`), and `~/.docker`, `~/.claude`, OpenCode's data folder and the
+  PSReadLine history are blocked.
+* Text tool-call recovery runs only when the *entire* reply is a call, and never in
+  a tainted turn. A literal `</untrusted_content>` inside data is escaped.
+* MCP server: explicit read-only allowlist; every MCP request counts as untrusted. MCP
+  client: tool parameters can't collide with internal names.
+* Approval prompts show the full arguments, including Hermes toolsets and the full
+  delegated task. High-risk voice approvals need "confirm"/"go ahead" ("ok" doesn't
+  count). `allow` overrides are ignored after untrusted input. The HUD approval
+  endpoint requires the approval id.
+* OpenCode receives the task in an attached file with `--` before the fixed message.
+  Text containing cmd.exe metacharacters is refused when Hermes/OpenCode is a
+  `.cmd`/`.bat` launcher (BatBadBut).
+* Whisper downloads are pinned to fixed Hugging Face revisions.
+
+Accepted and documented: the DNS-rebinding race in the SSRF check, the HUD token in
+the URL (needed by EventSource), and plugins being trusted code.
+
+## Not verified (requires the Windows PC)
+
+These can't run in a Linux container without audio hardware or a GPU. They are
+implemented with documented Win32 APIs and covered by `jarvis selftest`:
+
+| Area | Selftest check |
+|---|---|
+| Start-menu app index + launching (`Get-StartApps`, `shell:AppsFolder`) | installed apps |
+| Core Audio volume via COM vtables (falls back to volume keys) | volume read/write (restores) |
+| Clipboard via PowerShell | clipboard round-trip (restores) |
+| `EnumWindows`, foreground window | window list |
+| DPI-aware screenshot + vision answer | screenshot, vision |
+| Recycle Bin via `SHFileOperationW` | recycle bin delete (temp file) |
+| Known folders incl. OneDrive Desktop | known folders |
+| Microphone capture, speaker playback | `--audio` |
+| Media keys, `SendInput` typing | `--all` (types into a new Notepad window, closes it without saving) |
+| Whisper on CUDA (needs `install.ps1 -GpuStt`) | speech-to-text (reports cuda/cpu) |
+| GPU speed and VRAM fit | `jarvis bench` (tok/s, % on GPU) and the Ollama check in selftest |
+
+Run `.\jarvis.cmd selftest --audio` and keep `%USERPROFILE%\.jarvis\selftest.txt`.
+Anything marked FAIL comes with the exact error to fix.

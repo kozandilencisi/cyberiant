@@ -4,6 +4,11 @@ A cybersecurity-analyst toolkit for Claude Code: security subagents, a Burp Suit
 a full authorized bug-bounty methodology, a live threat-intel feed, a hosted planning
 workbench, and a local runner that executes tools on your Kali box.
 
+> Also in this repo: **[`jarvis-assistant/`](jarvis-assistant/README.md)**, a local,
+> voice-controlled JARVIS-style assistant for Windows built on Ollama (wake word,
+> Whisper, Kokoro TTS, long-term memory, permission-gated PC automation, and
+> OpenCode/Hermes integration).
+
 ## Quick start — local runner (real execution, on Kali)
 
 ```bash

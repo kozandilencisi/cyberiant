@@ -1,0 +1,175 @@
+"""Local web HUD at http://127.0.0.1:7979 (stdlib only).
+
+Security: binds to localhost only, every request must carry a random per-run
+token, and POSTs must come from the HUD's own origin, so other websites open in
+your browser cannot send commands to JARVIS (CSRF / DNS-rebinding protection).
+"""
+from __future__ import annotations
+
+import json
+import queue
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Callable
+from urllib.parse import parse_qs, urlparse
+
+HTML_PATH = Path(__file__).with_name("hud.html")
+_FORWARD = {"user", "token", "assistant", "state", "tool_start", "tool_end", "tool_denied",
+            "approval_request", "approval_resolved", "plan", "plan_step", "memory", "reminder",
+            "notice", "speaking", "wake", "status"}
+
+
+class HudServer:
+    def __init__(self, jv, submit: Callable[[str, str], None], broker, host: str = "127.0.0.1",
+                 port: int = 7979, on_ptt: Callable[[], None] | None = None):
+        self.jv = jv
+        self.submit = submit
+        self.broker = broker
+        self.on_ptt = on_ptt
+        self.token = secrets.token_urlsafe(18)
+        self.clients: list[queue.Queue] = []
+        self.lock = threading.Lock()
+        self.host = host
+        self.port = port
+        self.history: list[dict] = []
+        jv.bus.subscribe(self._on_event)
+        self.httpd = ThreadingHTTPServer((host, port), self._handler())
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}/?t={self.token}"
+
+    def _on_event(self, kind: str, data: dict) -> None:
+        if kind not in _FORWARD:
+            return
+        payload = {"kind": kind, **data}
+        try:
+            msg = json.dumps(payload, default=str)
+        except (TypeError, ValueError):
+            return
+        if kind in ("user", "assistant", "tool_start", "tool_end", "memory", "reminder"):
+            self.history = (self.history + [payload])[-60:]
+        with self.lock:
+            for q in list(self.clients):
+                try:
+                    q.put_nowait(msg)
+                except queue.Full:
+                    pass
+
+    def status(self) -> dict:
+        cfg = self.jv.cfg
+        st = {"model": cfg.get("llm.model"), "tools": len(self.jv.registry.enabled()),
+              "name": cfg.get("assistant.name"), "auto_approve": cfg.get("permissions.auto_approve")}
+        if self.jv.memory:
+            st["memory"] = self.jv.memory.stats()
+        return st
+
+    def _handler(self):
+        hud = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _authorized(self) -> bool:
+                q = parse_qs(urlparse(self.path).query)
+                supplied = self.headers.get("X-Jarvis-Token") or (q.get("t") or [""])[0]
+                host = (self.headers.get("Host") or "").split(":")[0]
+                if host not in ("127.0.0.1", "localhost"):
+                    return False  # DNS rebinding
+                return secrets.compare_digest(supplied, hud.token)
+
+            def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Security-Policy",
+                                 "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                 "script-src 'self' 'unsafe-inline'; connect-src 'self'")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                path = urlparse(self.path).path
+                if not self._authorized():
+                    return self._send(403, b'{"error":"forbidden"}')
+                if path == "/":
+                    html = HTML_PATH.read_text(encoding="utf-8").replace("__TOKEN__", hud.token)
+                    return self._send(200, html.encode(), "text/html; charset=utf-8")
+                if path == "/api/status":
+                    return self._send(200, json.dumps(hud.status(), default=str).encode())
+                if path == "/api/history":
+                    return self._send(200, json.dumps(hud.history, default=str).encode())
+                if path == "/events":
+                    q: queue.Queue = queue.Queue(maxsize=2000)
+                    with hud.lock:
+                        hud.clients.append(q)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    try:
+                        self.wfile.write(b": connected\n\n")
+                        self.wfile.flush()
+                        while True:
+                            try:
+                                msg = q.get(timeout=15)
+                                self.wfile.write(f"data: {msg}\n\n".encode())
+                            except queue.Empty:
+                                self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        pass
+                    finally:
+                        with hud.lock:
+                            if q in hud.clients:
+                                hud.clients.remove(q)
+                    return None
+                return self._send(404, b'{"error":"not found"}')
+
+            def do_POST(self):
+                if not self._authorized():
+                    return self._send(403, b'{"error":"forbidden"}')
+                origin = self.headers.get("Origin")
+                if origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
+                    return self._send(403, b'{"error":"bad origin"}')
+                length = min(int(self.headers.get("Content-Length") or 0), 100_000)
+                try:
+                    data = json.loads(self.rfile.read(length) or b"{}")
+                except json.JSONDecodeError:
+                    return self._send(400, b'{"error":"bad json"}')
+                path = urlparse(self.path).path
+                if path == "/api/send":
+                    text = str(data.get("text", "")).strip()[:4000]
+                    if text:
+                        hud.submit(text, "hud")
+                    return self._send(200, b'{"ok":true}')
+                if path == "/api/approve":
+                    if not isinstance(data.get("id"), int):
+                        return self._send(400, b'{"error":"approval id required"}')
+                    ok = hud.broker.answer(data.get("approved") is True, data["id"])
+                    return self._send(200, json.dumps({"ok": ok}).encode())
+                if path == "/api/stop":
+                    hud.jv.agent.cancel.set()
+                    hud.jv.bus.emit("notice_stop")
+                    return self._send(200, b'{"ok":true}')
+                if path == "/api/ptt":
+                    if hud.on_ptt:
+                        hud.on_ptt()
+                    return self._send(200, json.dumps({"ok": bool(hud.on_ptt)}).encode())
+                return self._send(404, b'{"error":"not found"}')
+
+        return Handler
+
+    def start(self) -> None:
+        threading.Thread(target=self.httpd.serve_forever, name="jarvis-hud", daemon=True).start()
+
+    def stop(self) -> None:
+        self.httpd.shutdown()

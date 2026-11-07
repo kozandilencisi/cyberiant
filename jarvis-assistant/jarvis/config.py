@@ -1,0 +1,223 @@
+"""Configuration: built-in defaults merged with ~/.jarvis/config.toml.
+
+JARVIS keeps everything it owns under one folder (JARVIS_HOME, default
+``~/.jarvis``). It never edits Ollama, Hermes or OpenCode configuration.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover - guarded by pyproject's requires-python
+    raise RuntimeError("JARVIS needs Python 3.11 or newer")
+
+
+DEFAULTS: dict[str, Any] = {
+    "llm": {
+        "host": "http://127.0.0.1:11434",
+        # Chosen for a 6 GB GTX 1660 Ti: fits fully in VRAM with room for
+        # context, supports tools + vision. See docs/MODEL_SELECTION.md.
+        "model": "qwen3.5:4b",
+        "embed_model": "nomic-embed-text",
+        "num_ctx": 8192,
+        "temperature": 0.5,
+        "think": False,           # reasoning traces are too slow for voice
+        "planner_think": False,
+        "keep_alive": "30m",
+        "embed_on_cpu": True,     # keep VRAM for the chat model
+        "request_timeout": 300,
+    },
+    "assistant": {
+        "name": "JARVIS",
+        "honorific": "sir",       # how JARVIS addresses you; "" for none
+        "max_tool_steps": 8,
+        "tool_result_chars": 4000,
+        "resume_hours": 12,       # continue the previous conversation if this recent
+        "history_turns": 10,
+        "planner": "auto",        # auto | always | never
+    },
+    "memory": {
+        "enabled": True,
+        "auto_extract": True,
+        "recall_k": 5,
+        "min_similarity": 0.55,
+    },
+    "voice": {
+        "wake_mode": "openwakeword",   # openwakeword | push_to_talk
+        "wake_word": "hey_jarvis",
+        "wake_threshold": 0.5,
+        "stt_model": "small.en",
+        "stt_device": "auto",          # auto | cpu | cuda
+        "stt_compute_type": "auto",
+        "language": "en",
+        "tts_engine": "kokoro",        # kokoro | piper | sapi | none
+        "tts_voice": "bm_george",
+        "tts_speed": 1.05,
+        "piper_voice": "",
+        "input_device": "",
+        "output_device": "",
+        "silence_ms": 800,
+        "max_record_seconds": 20,
+        "listen_timeout_seconds": 5,
+        "follow_up_seconds": 5,
+        "barge_in": True,
+        "chime": True,
+    },
+    "permissions": {
+        # Risk levels: safe < low < medium < high. Tools at or below this level
+        # run without asking; everything above asks for approval.
+        "auto_approve": "low",
+        "allowed_roots": ["~"],
+        "deny_paths": [
+            "~/.ssh", "~/.gnupg", "~/.aws", "~/.azure", "~/.kube",
+            "~/AppData/Roaming/Microsoft/Credentials",
+            "~/AppData/Roaming/Microsoft/Protect",
+            "~/AppData/Local/Microsoft/Credentials",
+            "~/AppData/Local/Google/Chrome/User Data",
+            "~/AppData/Local/Microsoft/Edge/User Data",
+            "~/AppData/Roaming/Mozilla/Firefox/Profiles",
+            "~/.jarvis/config.toml", "~/.docker", "~/.claude", "~/.local/share/opencode",
+            "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
+        ],
+        # Readable but never writable by the assistant (persistence / self-modification).
+        "readonly_paths": ["~/AppData", "~/.config/opencode", "~/.hermes",
+                           "~/Documents/WindowsPowerShell", "~/Documents/PowerShell"],
+        "deny_patterns": ["*.pem", "*.key", "*.pfx", "*.p12", "id_rsa*", "id_ed25519*",
+                          "*.kdbx", ".env", "*.env", "*credentials*", "*netrc", ".npmrc", ".pypirc",
+                          "auth.json", "*.ppk", "*wallet*.dat", "cookies*.sqlite", "login data"],
+        "shell_enabled": True,
+        "approval_timeout": 60,
+        "tools": {},              # per-tool override: allow | ask | deny
+    },
+    "web": {
+        "search_engine": "duckduckgo",   # duckduckgo | searxng | wikipedia
+        "searxng_url": "",
+        "allow_private_network": False,
+        "timeout": 15,
+        "max_bytes": 2_000_000,
+    },
+    "integrations": {
+        "opencode_path": "",
+        "hermes_path": "",
+        "opencode_auto_approve": False,
+        "task_timeout": 900,
+    },
+    "hud": {
+        "enabled": True,
+        "host": "127.0.0.1",
+        "port": 7979,
+        "open_browser": True,
+    },
+    "mcp_servers": [],
+}
+
+
+def jarvis_home() -> Path:
+    env = os.environ.get("JARVIS_HOME")
+    return Path(env).expanduser() if env else Path.home() / ".jarvis"
+
+
+def _merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+class Config:
+    """Dict-backed config with dotted lookups: cfg.get("llm.model")."""
+
+    def __init__(self, data: dict | None = None, home: Path | None = None):
+        self.home = home or jarvis_home()
+        self.data = _merge(DEFAULTS, data or {})
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Config":
+        home = jarvis_home()
+        path = path or home / "config.toml"
+        data: dict = {}
+        if path.exists():
+            with open(path, "rb") as fh:
+                data = tomllib.load(fh)
+        cfg = cls(data, home)
+        cfg.path = path
+        return cfg
+
+    path: Path | None = None
+
+    def get(self, dotted: str, default: Any = None) -> Any:
+        node: Any = self.data
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
+
+    def set(self, dotted: str, value: Any) -> None:
+        parts = dotted.split(".")
+        node = self.data
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+
+    # Folders JARVIS owns -------------------------------------------------
+    @property
+    def models_dir(self) -> Path:
+        return self.home / "models"
+
+    @property
+    def plugins_dir(self) -> Path:
+        return self.home / "plugins"
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "memory.db"
+
+    @property
+    def audit_path(self) -> Path:
+        return self.home / "audit.log"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.home, self.models_dir, self.plugins_dir, self.home / "screenshots"):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+CONFIG_TEMPLATE = """\
+# JARVIS configuration. Only set what you want to change; everything else uses
+# the defaults in jarvis/config.py. JARVIS never edits Ollama/Hermes/OpenCode config.
+
+[llm]
+model = "{model}"            # run `python -m jarvis bench` to compare installed models
+embed_model = "nomic-embed-text"
+num_ctx = 8192
+
+[assistant]
+honorific = "sir"            # "" to be addressed without one
+
+[voice]
+stt_model = "small.en"       # base.en is faster, medium.en more accurate
+stt_device = "auto"          # auto | cpu | cuda
+tts_engine = "kokoro"        # kokoro | piper | sapi | none
+tts_voice = "bm_george"      # British male. Others: bm_lewis, bm_daniel, am_michael, af_heart
+
+[permissions]
+auto_approve = "low"         # safe | low | medium  (high-risk actions always ask)
+allowed_roots = ["~"]        # folders JARVIS may read/write
+
+# [permissions.tools]
+# run_command = "ask"        # allow | ask | deny, per tool
+
+# External MCP servers become extra tools (risk defaults to "medium" = ask):
+# [[mcp_servers]]
+# name = "windows"
+# command = ["uvx", "windows-mcp"]
+# risk = "medium"
+"""

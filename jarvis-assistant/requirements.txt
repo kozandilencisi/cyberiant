@@ -1,0 +1,13 @@
+# Core (the agent itself is pure Python stdlib + psutil)
+psutil>=5.9
+# Voice pipeline
+numpy>=1.26
+sounddevice>=0.4.7
+onnxruntime>=1.18
+faster-whisper>=1.1
+kokoro-onnx>=0.4
+# Optional, for Whisper on an NVIDIA GPU (install.ps1 -GpuStt adds them):
+#   nvidia-cublas-cu12
+#   nvidia-cudnn-cu12==9.*
+# Optional faster/lighter TTS engine:
+#   piper-tts
