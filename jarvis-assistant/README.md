@@ -215,9 +215,10 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 48 automated tests (47 offline + 1 live web): tools, permissions and the
-  prompt-injection rules, path sandbox, memory, scheduler, planner heuristics, MCP server
-  and client, HUD security, web parsing and SSRF guard. Plus 5 real-model agent scenarios.
+* 100 automated tests (99 offline + 1 live web): tools, permissions and the
+  prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
+  and the 3D interface in Chromium, voice, error recovery and start-up paths. Plus 6
+  real-model scenarios, including the complete voice → model → action → speech workflow.
 * Voice with real models: wake word matches the reference openWakeWord within 0.007;
   the full loop "Hey Jarvis → VAD → Whisper → agent → Kokoro speech" ran through a
   virtual microphone; spoken "yes, go ahead" approvals work.
