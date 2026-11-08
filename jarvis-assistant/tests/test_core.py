@@ -390,3 +390,46 @@ def test_speech_cleanup_and_sentence_streaming():
     assert rest.strip() == "And then"
     sentences, rest = split_sentences("No full stop at the end", final=True)
     assert sentences == ["No full stop at the end"] and rest == ""
+
+
+# ------------------------------------------------------------------- CLI
+@pytest.mark.parametrize("argv,expect_voice,expect_hud", [
+    ([], True, False),                         # plain `jarvis` (crashed before: no run flags)
+    (["run"], True, False),
+    (["run", "--no-voice"], False, False),
+    (["run", "--hud"], True, True),
+    (["run", "--push-to-talk"], True, False),
+    (["chat"], False, False),
+])
+def test_cli_launch_modes(monkeypatch, tmp_path, argv, expect_voice, expect_hud):
+    import jarvis.__main__ as cli
+    import jarvis.app
+    import jarvis.ui.console
+    monkeypatch.setenv("JARVIS_HOME", str(tmp_path))
+    seen = {}
+
+    class FakeLLM:
+        def version(self):
+            return "test"
+
+        def has_model(self, m):
+            return True
+
+    class FakeJV:
+        def __init__(self, cfg):
+            self.cfg, self.llm = cfg, FakeLLM()
+
+    class FakeConsole:
+        def __init__(self, jv, voice=True, hud=True):
+            seen.update(voice=voice, hud=hud and jv.cfg.get("hud.enabled", True),
+                        wake=jv.cfg.get("voice.wake_mode"))
+
+        def run(self):
+            seen["ran"] = True
+
+    monkeypatch.setattr(jarvis.app, "build", lambda cfg, **kw: FakeJV(cfg))
+    monkeypatch.setattr(jarvis.ui.console, "Console", FakeConsole)
+    assert cli.main(argv) == 0
+    assert seen["ran"] and seen["voice"] == expect_voice and seen["hud"] == expect_hud
+    if "--push-to-talk" in argv:
+        assert seen["wake"] == "push_to_talk"

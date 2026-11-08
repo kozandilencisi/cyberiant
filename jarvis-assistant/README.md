@@ -26,7 +26,7 @@ git clone https://github.com/projects-at/login-register-manage.git
 cd login-register-manage\jarvis-assistant
 powershell -ExecutionPolicy Bypass -File .\install.ps1        # asks before each download
 .\jarvis.cmd selftest --audio                                  # verify every capability
-.\jarvis.cmd                                                   # start: voice + text + HUD
+.\jarvis.cmd                                                   # start: voice + text, in the terminal
 ```
 
 The installer creates `.venv\` in this folder and `%USERPROFILE%\.jarvis\` (config,
@@ -41,17 +41,17 @@ optional, since CPU transcription is fine).
 
 | Mode | Command |
 |---|---|
-| Voice + typing + HUD (default) | `.\jarvis.cmd` |
-| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (type `/talk` or click **Talk** in the HUD) |
+| Voice + typing in the terminal (default) | `.\jarvis.cmd` |
+| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (press Enter, then speak) |
+| Also open the optional browser status page | `.\jarvis.cmd run --hud` |
 | Text only | `.\jarvis.cmd chat` |
 | One-shot from a script | `.\jarvis.cmd ask "what's on my calendar file today?"` |
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
 
-The **HUD** opens at `http://127.0.0.1:7979/?t=…`. It shows an arc-reactor status
-display, live transcript, tool activity, plans and memory events, plus Approve/Deny
-buttons. You can type there too.
+JARVIS runs entirely in the terminal: what it heard, its plan, each tool it runs and its
+answers are printed live. An optional browser status page exists (`run --hud`) but is off by default.
 
 Things to say:
 

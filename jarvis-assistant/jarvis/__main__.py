@@ -28,7 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", help="override the chat model for this run")
     sub = parser.add_subparsers(dest="cmd")
     run = sub.add_parser("run", help="voice + text + HUD (default)")
-    run.add_argument("--no-hud", action="store_true")
+    run.add_argument("--hud", action="store_true", help="also open the optional browser status page")
+    run.add_argument("--no-hud", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--no-voice", action="store_true")
     run.add_argument("--push-to-talk", action="store_true", help="no wake word; use /talk or the HUD button")
     sub.add_parser("chat", help="text chat only")
@@ -123,9 +124,13 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "chat":
         Console(jv, voice=False, hud=False).run()
         return 0
-    if args.push_to_talk:
+    # Plain `jarvis` (no sub-command) has no run-specific flags, so read them defensively.
+    if getattr(args, "push_to_talk", False):
         cfg.set("voice.wake_mode", "push_to_talk")
-    Console(jv, voice=not args.no_voice, hud=not args.no_hud).run()
+    if getattr(args, "hud", False):
+        cfg.set("hud.enabled", True)
+    Console(jv, voice=not getattr(args, "no_voice", False),
+            hud=not getattr(args, "no_hud", False)).run()
     return 0
 
 

@@ -39,6 +39,25 @@ def _add_cuda_dll_dirs() -> None:
                 os.environ["PATH"] = str(p) + os.pathsep + os.environ.get("PATH", "")
 
 
+def _cuda_libs_present() -> bool:
+    """True if the CUDA 12 cuBLAS and cuDNN 9 DLLs that CTranslate2 needs can be found."""
+    needed = {"cublas64_12.dll", "cudnn_ops64_9.dll"}
+    dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    for root in list(site.getsitepackages()) + [site.getusersitepackages()]:
+        dirs += [Path(root) / "nvidia" / "cublas" / "bin", Path(root) / "nvidia" / "cudnn" / "bin"]
+    found = set()
+    for d in dirs:
+        for name in needed - found:
+            try:
+                if (d / name).is_file():
+                    found.add(name)
+            except OSError:
+                continue
+        if found == needed:
+            return True
+    return False
+
+
 class SpeechToText:
     def __init__(self, model: str = "small.en", device: str = "auto", compute_type: str = "auto",
                  models_dir: Path | None = None, language: str = "en"):
@@ -73,9 +92,13 @@ class SpeechToText:
     def _cuda_available() -> bool:
         try:
             import ctranslate2
-            return ctranslate2.get_cuda_device_count() > 0
+            if ctranslate2.get_cuda_device_count() <= 0:
+                return False
         except Exception:
             return False
+        # On Windows a missing cuBLAS/cuDNN DLL makes CTranslate2 abort the whole process
+        # (not a catchable exception), so only try the GPU when the libraries are present.
+        return _cuda_libs_present() if sys.platform == "win32" else True
 
     def transcribe(self, audio: np.ndarray, prompt: str = "Jarvis") -> str:
         if audio.dtype == np.int16:

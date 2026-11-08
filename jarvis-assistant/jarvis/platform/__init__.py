@@ -50,8 +50,13 @@ def powershell(script: str, *, timeout: float = 30, input_text: str | None = Non
     """Run a constant PowerShell script. Pass any data through ``env`` (read in the script as
     $env:NAME) or ``input_text``; never format data into ``script`` (quote-injection risk)."""
     exe = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+    # Windows PowerShell otherwise talks in the console code page (e.g. cp857 on Turkish
+    # Windows), which garbles names like "Hesap Makinesi"/"Ayarlar" with ş, ğ, ı.
+    utf8 = ("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+            "[Console]::InputEncoding=[System.Text.Encoding]::UTF8; "
+            "$OutputEncoding=[System.Text.Encoding]::UTF8; ")
     return run_hidden([exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                       "-Command", script], timeout=timeout, input_text=input_text, env=env)
+                       "-Command", utf8 + script], timeout=timeout, input_text=input_text, env=env)
 
 
 def find_executable(name: str, extra_dirs: list[Path] | None = None) -> str | None:

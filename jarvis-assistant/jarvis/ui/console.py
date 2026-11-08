@@ -24,6 +24,11 @@ class Console:
     def __init__(self, jv, *, voice: bool = True, hud: bool = True, log=print):
         if sys.platform == "win32":
             os.system("")  # enable ANSI colours in the classic console
+        for stream in (sys.stdout, sys.stderr):
+            try:  # never crash on a symbol the terminal/redirect encoding can't show
+                stream.reconfigure(errors="replace")
+            except (AttributeError, ValueError):
+                pass
         self.jv = jv
         self.log = log
         self.broker = ApprovalBroker(jv.bus)
@@ -179,6 +184,9 @@ class Console:
                     self.jobs.join()  # piped input: finish what was asked before exiting
                     break
                 if not line:
+                    # Push-to-talk: a bare Enter starts listening.
+                    if self.voice and self.voice.wake is None and self.broker.pending is None:
+                        self.voice.ptt.set()
                     continue
                 if self.broker.pending is not None:
                     verdict = parse_yes_no(line)

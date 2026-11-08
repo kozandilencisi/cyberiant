@@ -132,6 +132,16 @@ user32.VkKeyScanW.argtypes = (wintypes.WCHAR,)
 user32.VkKeyScanW.restype = ctypes.c_short
 shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
                                          ctypes.POINTER(ctypes.c_wchar_p))
+# Window handles are pointer-sized: declare them so 64-bit values are never truncated.
+_HWND = wintypes.HWND
+user32.GetForegroundWindow.restype = _HWND
+user32.GetForegroundWindow.argtypes = ()
+for _fn in ("IsWindowVisible", "IsIconic", "SetForegroundWindow", "GetWindowTextLengthW"):
+    getattr(user32, _fn).argtypes = (_HWND,)
+user32.GetWindowTextW.argtypes = (_HWND, wintypes.LPWSTR, ctypes.c_int)
+user32.GetWindowThreadProcessId.argtypes = (_HWND, ctypes.POINTER(wintypes.DWORD))
+user32.ShowWindow.argtypes = (_HWND, ctypes.c_int)
+user32.keybd_event.argtypes = (wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ULONG_PTR)
 
 VK = {
     "backspace": 0x08, "tab": 0x09, "enter": 0x0D, "return": 0x0D, "shift": 0x10,
@@ -219,7 +229,9 @@ def _vcall(obj: ctypes.c_void_p, index: int, restype, *argtypes):
 
 class _EndpointVolume:
     def __enter__(self):
-        ole32.CoInitialize(None)
+        # S_OK (0) / S_FALSE (1) must be balanced by CoUninitialize; RPC_E_CHANGED_MODE
+        # means another library already initialised COM on this thread: leave it alone.
+        self._co_init = ole32.CoInitialize(None) in (0, 1)
         self.enum = ctypes.c_void_p()
         self.dev = ctypes.c_void_p()
         self.vol = ctypes.c_void_p()
@@ -266,7 +278,8 @@ class _EndpointVolume:
         for obj in (self.vol, self.dev, self.enum):
             if obj and obj.value:
                 _vcall(obj, 2, ctypes.c_ulong)()  # Release
-        ole32.CoUninitialize()
+        if self._co_init:
+            ole32.CoUninitialize()
 
 
 def get_volume() -> int:

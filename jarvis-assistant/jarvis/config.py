@@ -108,7 +108,7 @@ DEFAULTS: dict[str, Any] = {
         "task_timeout": 900,
     },
     "hud": {
-        "enabled": True,
+        "enabled": False,         # terminal-only by default; `jarvis run --hud` turns it on
         "host": "127.0.0.1",
         "port": 7979,
         "open_browser": True,
