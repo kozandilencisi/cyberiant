@@ -28,6 +28,7 @@ class TurnState:
     tainted: bool = False          # untrusted content entered this turn
     images: list[str] = field(default_factory=list)  # base64 images to attach next
     known_urls: set[str] = field(default_factory=set)   # exact URLs the user / search results gave
+    routine_depth: int = 0                               # >0 while a saved routine is running
 
 
 @dataclass

@@ -68,6 +68,8 @@ weather like?".
 | Routines | save, list, run (through the step runner), delete |
 | Configurable wake word | the `alexa` model downloads with its hash verified, scores 1.0 on "Alexa!" and 0.0 on "Hey Jarvis!" |
 | onnxruntime telemetry | `strace` showed 2 connection attempts to Microsoft's telemetry host per voice test run; 0 after the fix |
+| Real model picks the new tools (`qwen3.5:4b`, 57 tools) | 9/10: organise, recent files, install (→ winget search first), routines, undo, read PDF, Python, open app, system status. The miss: "write a Word document" chose `write_file`, which now produces a real `.docx` too |
+| v1.1 security review fixes | Saved routines replay as untrusted (approval needed above read-only) and can't nest. `save_routine` won't silently replace. Approval text always shows `run_python` arguments, refuses code too long to show, marks anything cut off, and escapes terminal/bidi control characters. `recent_files` respects the sandbox. Organise/undo stay inside the folder and never follow redirected subfolders. winget search can't inject options and installs use `--source winget` only. `.py` counts as executable. Stricter script CSP. pypdf ≥ 6. Regression tests for each |
 
 ## Security review
 

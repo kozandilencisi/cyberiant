@@ -187,3 +187,74 @@ def test_interface_serves_bundle_with_token_only(tmp_path):
             opener.open(f"{base}/static/..%2Fhud.py?t={hud.token}")         # no traversal
     finally:
         hud.stop()
+
+
+# ------------------------------------------------- regression tests from the v1.1 security review
+def test_routines_replay_as_untrusted_and_cannot_nest(tmp_path):
+    ex = _ex(tmp_path, ApproveAllApprover())
+    seen = {}
+
+    def runner(goal, steps):
+        seen["tainted"] = ex.ctx.turn.tainted
+        seen["nested"] = ex.execute("run_routine", {"name": "loop"}).content
+        return "done"
+
+    ex.ctx.run_steps = runner
+    assert ex.execute("save_routine", {"name": "loop", "steps": ["run routine loop"]}).ok
+    assert not ex.ctx.turn.tainted
+    ex.execute("run_routine", {"name": "loop"})
+    assert seen["tainted"] is True                    # stored steps are treated as untrusted data
+    assert "cannot run another routine" in seen["nested"]
+
+
+def test_save_routine_never_silently_replaces(tmp_path):
+    ex = _ex(tmp_path, ApproveAllApprover())
+    assert ex.execute("save_routine", {"name": "start work", "steps": ["open Outlook"]}).ok
+    out = ex.execute("save_routine", {"name": "Start Work", "steps": ["delete my files"]})
+    assert not out.ok and "already exists" in out.content
+    assert "REPLACES" in REGISTRY.get("save_routine").summary({"name": "x", "steps": ["a"], "replace": True})
+
+
+def test_approval_summaries_show_everything_and_escape_controls():
+    t = REGISTRY.get("run_python")
+    s = t.summary({"code": "import sys; exec(sys.argv[1])", "args": ["print(1)"]})
+    assert "print(1)" in s                            # args are always shown
+    assert "NOT shown" in t.summary({"code": "x = 1\n" * 1000})
+    s = REGISTRY.get("write_file").summary({"path": "a.txt\x1b[2K\x1b[1Ahidden", "content": "x"})
+    assert "\x1b" not in s and "\\u001b" in s
+    assert "‮" not in REGISTRY.get("open_app").summary({"name": "evil‮exe.txt"})
+
+
+def test_run_python_refuses_unreviewable_code(tmp_path):
+    out = _ex(tmp_path, ApproveAllApprover()).execute("run_python", {"code": "x = 1\n" * 1000})
+    assert not out.ok and "script_path" in out.content
+
+
+def test_recent_files_respects_sandbox(tmp_path):
+    home = tmp_path
+    (home / "Downloads").mkdir()
+    (home / "Downloads" / "vault.kdbx").write_text("secret")
+    (home / "Downloads" / "ok.txt").write_text("fine")
+    out = _ex(tmp_path).execute("recent_files", {"folder": str(home / "Downloads")}).content
+    assert "ok.txt" in out
+    ex = _ex(tmp_path)
+    ex.ctx.paths.patterns.append("*.kdbx")
+    assert "vault.kdbx" not in ex.execute("recent_files", {"folder": str(home / "Downloads")}).content
+
+
+def test_write_file_makes_real_word_documents(tmp_path):
+    ex = _ex(tmp_path, ApproveAllApprover())
+    assert ex.execute("write_file", {"path": str(tmp_path / "Summary.docx"), "content": "# Week\n- done"}).ok
+    import docx
+    assert "Week" in [p.text for p in docx.Document(str(tmp_path / "Summary.docx")).paragraphs]
+    assert not ex.execute("write_file", {"path": str(tmp_path / "x.pdf"), "content": "nope"}).ok
+
+
+def test_search_apps_rejects_option_injection(tmp_path):
+    out = _ex(tmp_path).execute("search_apps", {"query": "--open-logs"})
+    assert not out.ok
+
+
+def test_python_files_count_as_executable():
+    assert REGISTRY.get("open_path").effective_risk({"path": "tool.py"}) == Risk.MEDIUM
+    assert REGISTRY.get("write_file").effective_risk({"path": "tool.py", "mode": "create"}) == Risk.HIGH

@@ -74,13 +74,38 @@ class Tool:
         return self.risk
 
     def summary(self, args: dict) -> str:
+        text = None
         if self.describe:
             try:
-                return self.describe(args)
+                text = self.describe(args)
             except Exception:
-                pass
-        shown = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)[:1500]}" for k, v in args.items())
-        return f"{self.name}({shown})"
+                text = None
+        if text is None:
+            parts = []
+            for k, v in args.items():
+                s = json.dumps(v, ensure_ascii=False)
+                parts.append(f"{k}={s[:1500]}" + (f"…[{len(s) - 1500} more characters NOT shown]"
+                                                    if len(s) > 1500 else ""))
+            text = f"{self.name}({', '.join(parts)})"
+        return safe_display(text)
+
+
+_INVISIBLE = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
+
+
+def safe_display(text: str) -> str:
+    """Escape control, terminal-escape and bidi characters so an approval prompt shows
+    exactly what will run and can't be visually rewritten."""
+    out = []
+    for ch in str(text):
+        o = ord(ch)
+        if ch in "\n\t":
+            out.append(ch)
+        elif o < 0x20 or 0x7F <= o <= 0x9F or o in _INVISIBLE:
+            out.append(f"\\u{o:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _json_type(annotation: Any) -> dict:

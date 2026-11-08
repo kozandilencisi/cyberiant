@@ -97,7 +97,7 @@ class HudServer:
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Security-Policy",
                                  "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                 "script-src 'self' 'unsafe-inline'; connect-src 'self'")
+                                 "script-src 'self'; connect-src 'self'")
                 self.end_headers()
                 self.wfile.write(body)
 

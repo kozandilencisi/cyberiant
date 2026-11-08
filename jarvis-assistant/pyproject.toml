@@ -9,7 +9,7 @@ description = "Local, voice-driven personal assistant for Windows built on Ollam
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = ["psutil>=5.9", "python-docx>=1.1", "pypdf>=5.0"]
+dependencies = ["psutil>=5.9", "python-docx>=1.1", "pypdf>=6.0"]
 
 [project.optional-dependencies]
 voice = ["numpy>=1.26", "sounddevice>=0.4.7", "onnxruntime>=1.18", "faster-whisper>=1.1",

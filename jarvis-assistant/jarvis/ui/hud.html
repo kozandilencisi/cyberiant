@@ -55,7 +55,8 @@
               transition: opacity .3s, transform .3s; }
   body.asking #approval { opacity: 1; pointer-events: auto; transform: translateX(-50%); }
   #ap-risk { font: 11px var(--mono); color: var(--amber); letter-spacing: 0.08em; }
-  #ap-text { margin: 8px 0 14px; font-size: 15px; line-height: 1.45; word-break: break-word; }
+  #ap-text { margin: 8px 0 14px; font-size: 14px; line-height: 1.45; word-break: break-word;
+             white-space: pre-wrap; max-height: 50vh; overflow: auto; font-family: var(--mono); }
   .row { display: flex; justify-content: flex-end; gap: 10px; }
   button { font: 600 11px var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text);
            background: rgba(95,225,255,0.08); border: 1px solid rgba(95,225,255,0.3); padding: 8px 16px;

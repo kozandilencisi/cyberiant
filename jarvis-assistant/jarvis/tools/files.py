@@ -22,11 +22,11 @@ TEXT_LIMIT = 200_000
 EXECUTABLE = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
               ".ws", ".wsh", ".msi", ".msp", ".scr", ".pif", ".lnk", ".url", ".hta", ".jar", ".reg",
               ".cpl", ".msc", ".inf", ".application", ".appref-ms", ".settingcontent-ms",
-              ".library-ms", ".gadget", ".xll", ".dll", ".sys", ".scf", ".chm", ".pth"}
+              ".library-ms", ".gadget", ".xll", ".dll", ".sys", ".scf", ".chm", ".pth", ".py", ".pyw"}
 SAFE_TO_OPEN = {".txt", ".md", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".pptx", ".ppt",
                 ".odt", ".ods", ".rtf", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg",
                 ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".mp4", ".mkv", ".avi", ".mov", ".webm",
-                ".json", ".xml", ".log", ".py", ".html", ".htm", ".zip", ".epub"}
+                ".json", ".xml", ".log", ".html", ".htm", ".zip", ".epub"}
 
 
 def _ext(path: str) -> str:
@@ -127,6 +127,14 @@ def _write_risk(args: dict) -> Risk:
       describe=lambda a: f"{a.get('mode', 'create').title()} file {a.get('path')} "
                          f"({len(a.get('content', ''))} chars)")
 def write_file(ctx: ToolContext, path: str, content: str, mode: str = "create") -> str:
+    suffix = Path(str(path)).suffix.lower()
+    if suffix == ".docx":
+        if mode != "create":
+            raise ToolError("existing Word documents can't be edited as text; create a new .docx")
+        from .automation import create_document
+        return create_document(ctx, path, content)
+    if suffix in (".pdf", ".xlsx", ".xls", ".pptx", ".doc"):
+        raise ToolError(f"{suffix} files can't be written as plain text; use create_document for .docx/.md/.txt")
     p = ctx.paths.resolve(path, write=True)
     mode = mode.lower()
     if mode not in ("create", "overwrite", "append"):

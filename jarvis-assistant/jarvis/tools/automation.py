@@ -13,10 +13,24 @@ from pathlib import Path
 
 from .. import platform as plat
 from .context import ToolContext, ToolError
-from .files import EXECUTABLE, _ext, _size
+from .files import _SKIP_DIRS, EXECUTABLE, _ext, _size
 from .registry import Risk, tool
 
 # --------------------------------------------------------------------------- python
+MAX_REVIEW_CHARS = 3000
+
+
+def _clip(text: str, limit: int = 1500) -> str:
+    text = str(text or "")
+    return text if len(text) <= limit else text[:limit] + f"\n…[{len(text) - limit} more characters NOT shown]"
+
+
+def _python_summary(a: dict) -> str:
+    args = " ".join(a.get("args") or [])
+    if a.get("script_path"):
+        return f"Run Python script {a['script_path']}" + (f" with arguments: {args}" if args else "")
+    return ("Run this Python code" + (f" with arguments: {args}" if args else "") + ":\n"
+            + _clip(a.get("code", ""), MAX_REVIEW_CHARS))
 
 
 @tool("Run a Python script (code you write, or an existing .py file) and return its output. "
@@ -26,13 +40,14 @@ from .registry import Risk, tool
               "script_path": "existing .py file to run instead of code",
               "args": "command-line arguments for the script",
               "timeout_seconds": "max runtime (default 60, max 600)"},
-      group="automation",
-      describe=lambda a: (f"Run Python script {a['script_path']} {' '.join(a.get('args') or [])}"
-                          if a.get("script_path") else f"Run this Python code:\n{a.get('code', '')[:3000]}"))
+      group="automation", taints=True, describe=lambda a: _python_summary(a))
 def run_python(ctx: ToolContext, code: str = "", script_path: str = "", args: list[str] | None = None,
                timeout_seconds: int = 60) -> str:
     if not code and not script_path:
         raise ToolError("give either code or script_path")
+    if len(code) > MAX_REVIEW_CHARS:
+        raise ToolError(f"code longer than {MAX_REVIEW_CHARS} characters can't be shown in full for "
+                        "approval; save it to a .py file and run it with script_path")
     timeout = max(5, min(600, int(timeout_seconds)))
     workdir = ctx.cfg.home / "scripts"
     workdir.mkdir(parents=True, exist_ok=True)
@@ -66,7 +81,7 @@ def run_python(ctx: ToolContext, code: str = "", script_path: str = "", args: li
       params={"path": "file to edit", "find": "exact text to replace",
               "replace": "replacement text", "replace_all": "replace every occurrence"},
       group="files",
-      describe=lambda a: f"Edit {a.get('path')}: replace {a.get('find', '')[:300]!r} with {a.get('replace', '')[:300]!r}")
+      describe=lambda a: f"Edit {a.get('path')}:\nreplace:\n{_clip(a.get('find', ''))}\nwith:\n{_clip(a.get('replace', ''))}")
 def edit_file(ctx: ToolContext, path: str, find: str, replace: str, replace_all: bool = False) -> str:
     p = ctx.paths.resolve(path, write=True)
     if not p.is_file():
@@ -77,7 +92,7 @@ def edit_file(ctx: ToolContext, path: str, find: str, replace: str, replace_all:
         raise ToolError("the text to replace was not found; read the file and copy it exactly")
     if count > 1 and not replace_all:
         raise ToolError(f"the text occurs {count} times; add more context or set replace_all=true")
-    backup = ctx.cfg.home / "backups" / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}.bak"
+    backup = ctx.cfg.home / "backups" / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9}.bak"
     backup.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(p, backup)
     p.write_text(text.replace(find, replace) if replace_all else text.replace(find, replace, 1),
@@ -138,7 +153,11 @@ def _winget() -> str:
 @tool("Search for installable applications with winget (Windows Package Manager).",
       params={"query": "app name, e.g. 'VLC' or 'Visual Studio Code'"}, group="apps", taints=True)
 def search_apps(ctx: ToolContext, query: str) -> str:
-    proc = plat.run_hidden([_winget(), "search", query, "--accept-source-agreements",
+    query = query.strip()
+    if not query or query.startswith("-"):
+        raise ToolError("give an application name to search for")
+    proc = plat.run_hidden([_winget(), "search", "--query", query, "--source", "winget",
+                            "--accept-source-agreements",
                             "--disable-interactivity"], timeout=90)
     out = (proc.stdout or proc.stderr).strip()
     return out[-3000:] or "No results."
@@ -154,7 +173,8 @@ def install_app(ctx: ToolContext, package_id: str) -> str:
     if ctx.say:
         ctx.say(f"Installing {package_id}; this can take a few minutes.")
     try:
-        proc = plat.run_hidden([_winget(), "install", "--id", package_id, "--exact", "--silent",
+        proc = plat.run_hidden([_winget(), "install", "--id", package_id, "--exact", "--source", "winget",
+                                "--silent",
                                 "--accept-package-agreements", "--accept-source-agreements",
                                 "--disable-interactivity"], timeout=1800)
     except subprocess.TimeoutExpired:
@@ -192,6 +212,14 @@ CATEGORIES = {
              ".rs", ".ipynb", ".sql", ".xml", ".yaml", ".yml", ".ps1", ".sh"},
 }
 PARTIAL = {".crdownload", ".part", ".partial", ".download", ".tmp", ".opdownload"}
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
 
 
 def _category(path: Path) -> str:
@@ -235,14 +263,21 @@ def organize_folder(ctx: ToolContext, folder: str = "Downloads", dry_run: bool =
         summary[dest.parent.name] = summary.get(dest.parent.name, 0) + 1
     if dry_run or not moves:
         return {"folder": str(root), "would_move" if dry_run else "moved": len(moves), "by_category": summary}
-    done = []
+    done, skipped = [], 0
     for src, dest in moves:
         dest.parent.mkdir(exist_ok=True)
+        if not _inside(dest.parent.resolve(), root):
+            skipped += 1  # category folder is a link/junction pointing elsewhere: never follow it
+            continue
+        ctx.paths.check(dest.parent.resolve(), write=True)
         shutil.move(str(src), str(dest))
         done.append([str(src), str(dest)])
     undo_dir = ctx.cfg.home / "undo"
     undo_dir.mkdir(parents=True, exist_ok=True)
-    (undo_dir / f"organize-{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(json.dumps(done), encoding="utf-8")
+    (undo_dir / f"organize-{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(
+        json.dumps({"root": str(root), "moves": done}), encoding="utf-8")
+    if skipped:
+        summary["skipped (redirected folder)"] = skipped
     return {"folder": str(root), "moved": len(done), "by_category": summary,
             "undo": "say 'undo the organising' to put everything back"}
 
@@ -254,19 +289,28 @@ def undo_organize(ctx: ToolContext) -> str:
     logs = sorted(undo_dir.glob("organize-*.json")) if undo_dir.is_dir() else []
     if not logs:
         raise ToolError("there is nothing to undo")
-    moved = json.loads(logs[-1].read_text(encoding="utf-8"))
+    data = json.loads(logs[-1].read_text(encoding="utf-8"))
+    root = Path(data["root"]).resolve() if isinstance(data, dict) else None
+    moved = data["moves"] if isinstance(data, dict) else data
+    if root is None:
+        raise ToolError("this undo record is from an older version and can't be verified")
     restored = 0
     for src, dest in reversed(moved):
         s, d = Path(src), Path(dest)
+        # Both ends must be inside the organised folder and allowed by the sandbox.
+        if not (_inside(s.resolve(), root) and _inside(d.resolve(), root)):
+            continue
+        ctx.paths.check(s.resolve(), write=True)
+        ctx.paths.check(d.resolve(), write=True)
         if d.exists() and not s.exists():
-            ctx.paths.check(s, write=True)
             shutil.move(str(d), str(s))
             restored += 1
     for folder in {Path(d).parent for _, d in moved}:
-        try:
-            folder.rmdir()  # only removes now-empty category folders
-        except OSError:
-            pass
+        if folder.resolve().parent == root and folder.name in (*CATEGORIES, "Other"):
+            try:
+                folder.rmdir()  # only removes now-empty category folders
+            except OSError:
+                pass
     logs[-1].rename(logs[-1].with_suffix(".undone"))
     return f"Restored {restored} of {len(moved)} files."
 
@@ -281,13 +325,17 @@ def recent_files(ctx: ToolContext, folder: str = "Downloads", days: int = 1, lim
         raise ToolError(f"{root} is not a folder")
     since = (datetime.now() - timedelta(days=max(1, int(days)))).replace(hour=0, minute=0, second=0).timestamp()
     found = []
+    deadline = time.monotonic() + 10
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS]
+        if time.monotonic() > deadline:
+            break
         for name in filenames:
             p = Path(dirpath) / name
             try:
+                ctx.paths.check(p)
                 st = p.stat()
-            except OSError:
+            except (OSError, PermissionError):
                 continue
             t = max(st.st_mtime, getattr(st, "st_birthtime", 0) or 0)
             if t >= since and p.suffix.lower() not in PARTIAL:
@@ -304,15 +352,21 @@ def recent_files(ctx: ToolContext, folder: str = "Downloads", days: int = 1, lim
 
 @tool("Save a routine: a named list of instructions JARVIS can repeat later, e.g. name "
       "'start work' with steps ['open Outlook', 'open VS Code', 'show my to-do list'].",
-      risk=Risk.LOW, params={"name": "short routine name", "steps": "instructions, in order"},
-      group="automation", describe=lambda a: f"Save routine '{a.get('name')}': {a.get('steps')}")
-def save_routine(ctx: ToolContext, name: str, steps: list[str]) -> str:
+      risk=Risk.LOW, params={"name": "short routine name", "steps": "instructions, in order",
+                             "replace": "true to overwrite an existing routine with this name"},
+      group="automation",
+      describe=lambda a: (f"Save routine '{a.get('name')}'" + (" (REPLACES the existing one)" if a.get("replace") else "")
+                          + ":\n" + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(a.get("steps") or []))))
+def save_routine(ctx: ToolContext, name: str, steps: list[str], replace: bool = False) -> str:
     steps = [s.strip() for s in steps if s and s.strip()][:12]
     if not steps:
         raise ToolError("a routine needs at least one step")
     if ctx.memory is None:
         raise ToolError("memory is disabled")
-    ctx.memory.save_routine(name.strip().lower(), steps)
+    key = name.strip().lower()
+    if not replace and any(r["name"] == key for r in ctx.memory.routines()):
+        raise ToolError(f"a routine called '{name}' already exists; ask the user before replacing it")
+    ctx.memory.save_routine(key, steps)
     return f"Saved routine '{name}' with {len(steps)} steps."
 
 
@@ -321,11 +375,20 @@ def save_routine(ctx: ToolContext, name: str, steps: list[str]) -> str:
 def run_routine(ctx: ToolContext, name: str) -> str:
     if ctx.memory is None or ctx.run_steps is None:
         raise ToolError("routines are unavailable")
+    if ctx.turn.routine_depth:
+        raise ToolError("a routine cannot run another routine")
     steps = ctx.memory.get_routine(name.strip().lower())
     if steps is None:
         names = ", ".join(r["name"] for r in ctx.memory.routines()) or "none saved yet"
         raise ToolError(f"no routine called '{name}' (routines: {names})")
-    return ctx.run_steps(f"Run the routine '{name}'", steps)
+    # Stored steps are data that may have come from anywhere: replay them as untrusted,
+    # so every step above read-only still needs approval.
+    ctx.turn.tainted = True
+    ctx.turn.routine_depth += 1
+    try:
+        return ctx.run_steps(f"Run the routine '{name}'", steps)
+    finally:
+        ctx.turn.routine_depth -= 1
 
 
 @tool("List saved routines.", group="automation", taints=True)
