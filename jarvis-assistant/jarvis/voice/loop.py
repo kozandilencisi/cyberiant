@@ -16,7 +16,7 @@ from typing import Callable
 import numpy as np
 
 from ..approvals import ApprovalBroker, parse_yes_no
-from .audio import BLOCK, RATE, MicStream, Player, chime
+from .audio import BLOCK, RATE, MicStream, Player, audio_features, chime
 from .stt import SpeechToText, strip_wake_phrase
 from .tts import Speaker, make_engine
 from .vad import SileroVAD
@@ -33,6 +33,8 @@ class VoiceLoop:
         cfg = self.cfg
         self.mode = cfg.get("voice.wake_mode", "openwakeword")
         self.player = Player(cfg.get("voice.output_device"))
+        self.player.on_level = lambda lv, bands: jv.bus.emit("audio", level=lv, bands=bands, source="tts")
+        self._audio_tick = 0
         self.speaker = Speaker(make_engine(cfg, log), self.player,
                                on_state=lambda s: jv.bus.emit("speaking", active=s))
         self.vad = SileroVAD()
@@ -107,6 +109,16 @@ class VoiceLoop:
                 self.speaker.say("Please say 'confirm' or 'cancel'." if high else "Sorry, was that a yes or a no?")
                 self.speaker.wait(30)
 
+    def _emit_mic(self, chunk: np.ndarray, active: bool) -> None:
+        """Feed the interface's voice visualiser (every block while listening, else ~4 Hz)."""
+        self._audio_tick += 1
+        if not active and self._audio_tick % 3:
+            return
+        if self.speaker.speaking:
+            return  # the speaking animation follows JARVIS's own voice instead
+        level, bands = audio_features(chunk)
+        self.jv.bus.emit("audio", level=level, bands=bands, source="mic")
+
     # ------------------------------------------------------------- recording
     def record_utterance(self, no_speech_timeout: float, preroll: list[np.ndarray] | None = None
                          ) -> np.ndarray | None:
@@ -123,6 +135,7 @@ class VoiceLoop:
             chunk = self.mic.read(1.0)
             if chunk is None:
                 continue
+            self._emit_mic(chunk, True)
             speech = self.vad.is_speech(chunk, 0.5)
             if not started:
                 waited += 1
@@ -192,6 +205,7 @@ class VoiceLoop:
             chunk = self.mic.read(0.5)
             if chunk is None:
                 continue
+            self._emit_mic(chunk, time.time() < self.follow_up_until)
             if self.ptt.is_set():
                 self.ptt.clear()
                 if self.busy.is_set():

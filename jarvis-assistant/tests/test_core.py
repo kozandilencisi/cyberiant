@@ -394,11 +394,11 @@ def test_speech_cleanup_and_sentence_streaming():
 
 # ------------------------------------------------------------------- CLI
 @pytest.mark.parametrize("argv,expect_voice,expect_hud", [
-    ([], True, False),                         # plain `jarvis` (crashed before: no run flags)
-    (["run"], True, False),
-    (["run", "--no-voice"], False, False),
-    (["run", "--hud"], True, True),
-    (["run", "--push-to-talk"], True, False),
+    ([], True, True),                          # plain `jarvis` (crashed before: no run flags)
+    (["run"], True, True),
+    (["run", "--no-voice"], False, True),
+    (["run", "--no-hud"], True, False),        # terminal only
+    (["run", "--push-to-talk"], True, True),
     (["chat"], False, False),
 ])
 def test_cli_launch_modes(monkeypatch, tmp_path, argv, expect_voice, expect_hud):

@@ -1,4 +1,4 @@
-"""Local web HUD at http://127.0.0.1:7979 (stdlib only).
+"""Local server for the 3D interface at http://127.0.0.1:7979 (stdlib only).
 
 Security: binds to localhost only, every request must carry a random per-run
 token, and POSTs must come from the HUD's own origin, so other websites open in
@@ -16,9 +16,11 @@ from typing import Callable
 from urllib.parse import parse_qs, urlparse
 
 HTML_PATH = Path(__file__).with_name("hud.html")
+STATIC_DIR = Path(__file__).with_name("static")
+_STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 _FORWARD = {"user", "token", "assistant", "state", "tool_start", "tool_end", "tool_denied",
             "approval_request", "approval_resolved", "plan", "plan_step", "memory", "reminder",
-            "notice", "speaking", "wake", "status"}
+            "notice", "speaking", "wake", "status", "audio"}
 
 
 class HudServer:
@@ -62,7 +64,10 @@ class HudServer:
 
     def status(self) -> dict:
         cfg = self.jv.cfg
-        st = {"model": cfg.get("llm.model"), "tools": len(self.jv.registry.enabled()),
+        wake = str(cfg.get("voice.wake_word", "hey_jarvis"))
+        wake = "your custom wake word" if wake.endswith(".onnx") else \
+            wake.removesuffix("_v0.1").replace("_", " ").title()
+        st = {"model": cfg.get("llm.model"), "tools": len(self.jv.registry.enabled()), "wake": wake,
               "name": cfg.get("assistant.name"), "auto_approve": cfg.get("permissions.auto_approve")}
         if self.jv.memory:
             st["memory"] = self.jv.memory.stats()
@@ -103,6 +108,12 @@ class HudServer:
                 if path == "/":
                     html = HTML_PATH.read_text(encoding="utf-8").replace("__TOKEN__", hud.token)
                     return self._send(200, html.encode(), "text/html; charset=utf-8")
+                if path.startswith("/static/"):
+                    name = path[len("/static/"):]
+                    allowed = {p.name: p for p in STATIC_DIR.iterdir()} if STATIC_DIR.is_dir() else {}
+                    if name not in allowed or Path(name).suffix not in _STATIC_TYPES:
+                        return self._send(404, b'{"error":"not found"}')
+                    return self._send(200, allowed[name].read_bytes(), _STATIC_TYPES[Path(name).suffix])
                 if path == "/api/status":
                     return self._send(200, json.dumps(hud.status(), default=str).encode())
                 if path == "/api/history":

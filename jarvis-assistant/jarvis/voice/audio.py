@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -110,6 +111,32 @@ class Player:
         self.device = _device(device)
         self._stop = threading.Event()
         self.playing = threading.Event()
+        self.on_level = None   # callback(level, bands) driving the interface while speaking
+
+    def _emit_levels(self, samples: np.ndarray, rate: int) -> None:
+        cb = self.on_level
+        if cb is None:
+            return
+        hop = int(rate * 0.05)
+        frames = [audio_features(samples[i:i + hop], rate) for i in range(0, len(samples), hop)]
+
+        def run():
+            start = time.perf_counter()
+            for i, (lv, bands) in enumerate(frames):
+                if self._stop.is_set() or not self.playing.is_set():
+                    break
+                delay = start + i * 0.05 - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
+                try:
+                    cb(lv, bands)
+                except Exception:
+                    break
+            try:
+                cb(0.0, [0.0] * 16)
+            except Exception:
+                pass
+        threading.Thread(target=run, daemon=True, name="tts-levels").start()
 
     def play(self, samples: np.ndarray, rate: int) -> bool:
         """Blocking play. Returns False if interrupted."""
@@ -118,6 +145,7 @@ class Player:
         self.playing.set()
         try:
             sd.play(samples.astype(np.float32), rate, device=self.device)
+            self._emit_levels(samples, rate)
             total = len(samples) / rate
             waited = 0.0
             while waited < total + 0.3:
@@ -135,6 +163,32 @@ class Player:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+_BAND_EDGES: dict[tuple[int, int], np.ndarray] = {}
+
+
+def audio_features(x: np.ndarray, rate: int = RATE, n_bands: int = 16) -> tuple[float, list[float]]:
+    """Loudness (0..1) and a 16-band log spectrum (0..1) for the interface's voice visualiser."""
+    if x.dtype == np.int16:
+        x = x.astype(np.float32) / 32768.0
+    if len(x) < 64:
+        return 0.0, [0.0] * n_bands
+    rms = float(np.sqrt(np.mean(x * x)) + 1e-9)
+    level = float(np.clip((20 * np.log10(rms) + 52) / 40, 0.0, 1.0))
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    freqs = np.fft.rfftfreq(len(x), 1.0 / rate)
+    key = (len(x), rate)
+    edges = _BAND_EDGES.get(key)
+    if edges is None:
+        edges = np.searchsorted(freqs, np.geomspace(90, min(7000, rate / 2 - 1), n_bands + 1))
+        _BAND_EDGES[key] = edges
+    bands = []
+    for i in range(n_bands):
+        seg = spec[edges[i]:max(edges[i] + 1, edges[i + 1])]
+        mag = float(seg.mean()) if len(seg) else 0.0
+        bands.append(round(float(np.clip((20 * np.log10(mag + 1e-9) + 30) / 45, 0.0, 1.0)), 3))
+    return round(level, 3), bands
 
 
 def chime(rate: int = 24000) -> np.ndarray:

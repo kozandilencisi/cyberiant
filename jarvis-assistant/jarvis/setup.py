@@ -87,8 +87,22 @@ WHISPER_REVISIONS = {
 }
 
 
+# Other ready-made openWakeWord models (voice.wake_word = "alexa" etc.); a path to your
+# own trained .onnx model also works.
+WAKE_MODELS = {
+    "alexa": ("alexa_v0.1.onnx", "6ff566a01d12670e8d9e3c59da32651db1575d17272a601b7f8a39283dfbae3e", 1),
+    "hey_mycroft": ("hey_mycroft_v0.1.onnx", "c2a311e8fa1338de89c31b3b46dc4dffd4af2f9a8d6ddead48893c2d301b1f18", 1),
+    "hey_rhasspy": ("hey_rhasspy_v0.1.onnx", "5a9b3ed3be2910e35780e097905aa9f35a9c10038df47914cf2b3ec4d670f6ea", 1),
+}
+
+
 def voice_models(cfg: Config, assume_yes: bool = False) -> None:
-    missing = [f for f in FILES if not (cfg.models_dir / f[0] / f[1]).exists()]
+    files = list(FILES)
+    wake = str(cfg.get("voice.wake_word", "hey_jarvis")).removesuffix("_v0.1")
+    if wake in WAKE_MODELS:
+        name, sha, mb = WAKE_MODELS[wake]
+        files.append(("openwakeword", name, OWW + name, sha, mb))
+    missing = [f for f in files if not (cfg.models_dir / f[0] / f[1]).exists()]
     whisper = cfg.get("voice.stt_model", "small.en")
     need_whisper = not (cfg.models_dir / "whisper" / whisper / "model.bin").exists()
     if not missing and not need_whisper:

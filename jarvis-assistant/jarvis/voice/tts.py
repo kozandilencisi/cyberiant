@@ -87,6 +87,8 @@ class KokoroEngine:
 
     def __init__(self, models_dir: Path, voice: str = "bm_george", speed: float = 1.05,
                  model_file: str | None = None):
+        from . import quiet_onnxruntime
+        quiet_onnxruntime()
         from kokoro_onnx import Kokoro
         folder = models_dir / "kokoro"
         model = folder / (model_file or KOKORO_FILES["model"])

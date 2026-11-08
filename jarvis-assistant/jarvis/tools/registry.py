@@ -245,6 +245,7 @@ BUILTIN_MODULES = [
     "jarvis.tools.productivity",
     "jarvis.tools.shell",
     "jarvis.tools.integrations",
+    "jarvis.tools.automation",
 ]
 
 

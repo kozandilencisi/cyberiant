@@ -16,7 +16,8 @@ FILES = ("melspectrogram.onnx", "embedding_model.onnx")
 
 
 def _session(path: Path):
-    import onnxruntime as ort
+    from . import quiet_onnxruntime
+    ort = quiet_onnxruntime()
     opts = ort.SessionOptions()
     opts.inter_op_num_threads = 1
     opts.intra_op_num_threads = 1

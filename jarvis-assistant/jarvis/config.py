@@ -49,7 +49,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "voice": {
         "wake_mode": "openwakeword",   # openwakeword | push_to_talk
-        "wake_word": "hey_jarvis",
+        "wake_word": "hey_jarvis",     # hey_jarvis | alexa | hey_mycroft | hey_rhasspy | path to .onnx
         "wake_threshold": 0.5,
         "stt_model": "small.en",
         "stt_device": "auto",          # auto | cpu | cuda
@@ -108,7 +108,8 @@ DEFAULTS: dict[str, Any] = {
         "task_timeout": 900,
     },
     "hud": {
-        "enabled": False,         # terminal-only by default; `jarvis run --hud` turns it on
+        "enabled": True,          # the 3D interface; `jarvis run --no-hud` for terminal only
+        "window": "app",          # app (chromeless Edge/Chrome window) | browser | none
         "host": "127.0.0.1",
         "port": 7979,
         "open_browser": True,

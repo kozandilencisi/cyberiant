@@ -40,6 +40,7 @@ class ToolContext:
     scheduler: "Scheduler | None" = None
     turn: TurnState = field(default_factory=TurnState)
     say: Callable[[str], None] | None = None   # speak/print a side message
+    run_steps: Callable[[str, list[str]], str] | None = None  # run a list of instructions (routines)
 
     @property
     def model(self) -> str:

@@ -5,7 +5,8 @@ running locally on your own hardware with Ollama. It is built and tuned for a
 **GTX 1660 Ti (6 GB) + 32 GB RAM** Windows 11 machine with Ollama, Hermes Agent and
 OpenCode already installed.
 
-Say **"Hey Jarvis"** and talk. It answers in a natural British voice, opens apps,
+Say **"Hey Jarvis"** and talk. A holographic 3D core reacts to your voice and its own,
+showing when it is listening, thinking, executing and speaking. It answers in a natural British voice, opens apps,
 controls volume and media, reads your screen, manages files, researches the web,
 sets reminders, remembers what you tell it across restarts, and hands coding work to
 OpenCode or long jobs to Hermes. Anything risky waits for your **"yes"**.
@@ -26,7 +27,7 @@ git clone https://github.com/projects-at/login-register-manage.git
 cd login-register-manage\jarvis-assistant
 powershell -ExecutionPolicy Bypass -File .\install.ps1        # asks before each download
 .\jarvis.cmd selftest --audio                                  # verify every capability
-.\jarvis.cmd                                                   # start: voice + text, in the terminal
+.\jarvis.cmd                                                   # start: 3D interface + voice
 ```
 
 The installer creates `.venv\` in this folder and `%USERPROFILE%\.jarvis\` (config,
@@ -41,17 +42,28 @@ optional, since CPU transcription is fine).
 
 | Mode | Command |
 |---|---|
-| Voice + typing in the terminal (default) | `.\jarvis.cmd` |
-| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (press Enter, then speak) |
-| Also open the optional browser status page | `.\jarvis.cmd run --hud` |
+| 3D interface + voice + terminal log (default) | `.\jarvis.cmd` |
+| Terminal only (no interface window) | `.\jarvis.cmd run --no-hud` |
+| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (Space in the interface, or Enter in the terminal) |
 | Text only | `.\jarvis.cmd chat` |
 | One-shot from a script | `.\jarvis.cmd ask "what's on my calendar file today?"` |
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
 
-JARVIS runs entirely in the terminal: what it heard, its plan, each tool it runs and its
-answers are printed live. An optional browser status page exists (`run --hud`) but is off by default.
+**The interface.** JARVIS opens a chromeless window (Edge "app" mode, already on
+Windows 11, with its own empty profile) showing a Three.js holographic core. The core
+ripples with your voice while listening, pulses while thinking, runs scanning rings
+while a tool executes, and moves with JARVIS's own voice while it speaks. Text is kept to
+what you said, a two-line caption of the reply, and a brief activity ticker. Controls:
+**Space** to talk, **/** to type, **Esc** to stop, click the core to talk. Approvals appear
+as a small amber card (or say "yes"/"confirm"). The terminal still prints everything
+it hears, plans and runs. Rendering pauses when the window is hidden, and the pixel
+ratio is capped so the GPU stays free for the model.
+
+**Wake word.** Set `voice.wake_word` to `hey_jarvis` (default), `alexa`, `hey_mycroft`,
+`hey_rhasspy`, or the path to your own trained openWakeWord `.onnx` file, then run
+`.\jarvis.cmd setup` to download it.
 
 Things to say:
 
@@ -64,6 +76,10 @@ Things to say:
 * "How's my computer doing?" (CPU, RAM, GPU/VRAM, top processes)
 * "Ask OpenCode to add input validation to the signup form in Documents/Projects/shop."
 * "Lock my computer." · "Shut down in 10 minutes." (asks first) · "Cancel the shutdown."
+* "Find the file I downloaded yesterday." · "Organise my Downloads folder." · "Undo that."
+* "Write a Word document on my desktop summarising this week's tasks." · "Read invoice.pdf."
+* "Install VLC." (searches winget, asks before installing) · "Run a Python script that renames these photos by date."
+* "Save a routine called start work: open Outlook, open VS Code, show my to-do list." … "Run start work."
 
 Terminal commands: `/talk`, `/new`, `/memory [query]`, `/forget N`, `/tools`, `/status`, `/quit`.
 
@@ -78,7 +94,10 @@ Terminal commands: `/talk`, `/new`, `/memory [query]`, `/forget N`, `/tools`, `/
 | Media & audio | Volume set/up/down/mute (Core Audio), play/pause/next/previous | low |
 | Screen | Screenshot, **ask questions about the screen** (local vision model), clipboard read/write | low |
 | Keyboard | Type text, press shortcuts in the focused window | medium |
-| Files | List, read, find, search inside, write/append, copy, move, open; delete goes to the **Recycle Bin**; confined to your user folder | low → high |
+| Files | List, read (text, **Word, PDF**), find, recent files, search inside, write/append, edit with backup, copy, move, open; **organise a folder into categories (with undo)**; delete goes to the **Recycle Bin**; confined to your user folder | low → high |
+| Documents | Create Word (.docx), Markdown and text documents with headings and bullets | low |
+| Software | Search, install and uninstall apps with winget (always asks) | high |
+| Automation | Run Python scripts (always asks, full code shown), saved **routines** that repeat multi-step workflows | low → high |
 | Web | Search (DuckDuckGo, or your SearXNG), read pages, sourced research summaries, weather (Open-Meteo, no key) | safe |
 | Tasks | Timers, reminders (spoken + Windows notification), to-do list | low |
 | System | Health report incl. GPU/VRAM, lock, sleep, shutdown/restart (cancellable), PowerShell commands | low → high |
@@ -120,6 +139,11 @@ Terminal commands: `/talk`, `/new`, `/memory [query]`, `/forget N`, `/tools`, `/
   line), and text with cmd.exe metacharacters is refused if Hermes/OpenCode is a `.cmd`
   launcher. Approval prompts show the full task.
 * **MCP server.** Serves only read-only tools; every MCP request counts as untrusted.
+* **Privacy.** Speech, the model, memory and the voice all run on your PC. onnxruntime
+  (used for the wake word, voice detection and Kokoro) ships Microsoft telemetry that
+  was observed uploading during testing; JARVIS turns it off (`ORT_DISABLE_TELEMETRY=1`
+  plus the API switch). After that, a traced test run showed zero outbound connections.
+  The interface window runs with background networking, sync and pings disabled.
 * **Audit log.** Every approval and tool execution is written to `%USERPROFILE%\.jarvis\audit.log`.
 * **Supply chain.** Wake-word and Kokoro models are verified against pinned SHA-256
   hashes; Whisper downloads are pinned to fixed Hugging Face revisions.

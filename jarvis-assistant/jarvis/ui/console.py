@@ -39,6 +39,7 @@ class Console:
         self._lock = threading.Lock()
         self.voice = None
         self.hud = None
+        self.window = None
         self.want_voice = voice
         self.want_hud = hud
         jv.bus.subscribe(self._print_event)
@@ -158,8 +159,12 @@ class Console:
                                      int(jv.cfg.get("hud.port", 7979)),
                                      on_ptt=lambda: self.voice.ptt.set() if self.voice else None)
                 self.hud.start()
-                self.log(f"[hud] {self.hud.url}")
-                if jv.cfg.get("hud.open_browser", True):
+                self.log(f"[ui] 3D interface: {self.hud.url}")
+                mode = jv.cfg.get("hud.window", "app")
+                if mode == "app":
+                    from .window import open_window
+                    self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
+                elif mode == "browser":
                     webbrowser.open(self.hud.url)
             except OSError as exc:
                 self.log(f"[hud] could not start on port {jv.cfg.get('hud.port')}: {exc}")
@@ -204,6 +209,11 @@ class Console:
             print("\nGoodbye.")
             if self.voice:
                 self.voice.stop()
+            if self.window is not None:
+                try:
+                    self.window.terminate()
+                except Exception:
+                    pass
             jv.shutdown()
 
     def _run_voice(self) -> None:

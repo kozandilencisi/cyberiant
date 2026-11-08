@@ -17,7 +17,8 @@ class SileroVAD:
     CONTEXT = 64
 
     def __init__(self, path: Path | None = None):
-        import onnxruntime as ort
+        from . import quiet_onnxruntime
+        ort = quiet_onnxruntime()
         opts = ort.SessionOptions()
         opts.inter_op_num_threads = 1
         opts.intra_op_num_threads = 1

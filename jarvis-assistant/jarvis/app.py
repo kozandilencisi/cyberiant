@@ -89,4 +89,5 @@ def build(cfg: Config | None = None, *, approver: Approver | None = None,
         mcp_clients = attach_mcp_servers(cfg, reg, log=log)
     agent = Agent(cfg, llm, reg, executor, memory, bus)
     ctx.say = lambda text: bus.emit("notice", text=text)
+    ctx.run_steps = lambda goal, steps: agent._run_plan(goal, steps, "")
     return Jarvis(cfg, bus, llm, memory, reg, policy, executor, agent, scheduler, switch, mcp_clients)

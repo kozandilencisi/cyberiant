@@ -11,6 +11,7 @@ If the embedding model is missing JARVIS falls back to keyword search only.
 from __future__ import annotations
 
 import array
+import json
 import math
 import re
 import sqlite3
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS reminders(
     id INTEGER PRIMARY KEY, due REAL, text TEXT, created REAL, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS todos(
     id INTEGER PRIMARY KEY, text TEXT, created REAL, done INTEGER DEFAULT 0, done_at REAL);
+CREATE TABLE IF NOT EXISTS routines(
+    name TEXT PRIMARY KEY, steps TEXT NOT NULL, created REAL, runs INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS plans(
     id INTEGER PRIMARY KEY, goal TEXT, steps TEXT, status TEXT, created REAL, updated REAL);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
@@ -383,6 +386,32 @@ class Memory:
                 (goal, steps_json, status, now, now))
             self.conn.commit()
             return cur.lastrowid
+
+    def save_routine(self, name: str, steps: list[str]) -> None:
+        with self.lock:
+            self.conn.execute("INSERT OR REPLACE INTO routines(name, steps, created, runs) VALUES "
+                              "(?, ?, ?, COALESCE((SELECT runs FROM routines WHERE name=?), 0))",
+                              (name, json.dumps(steps), time.time(), name))
+            self.conn.commit()
+
+    def get_routine(self, name: str) -> list[str] | None:
+        with self.lock:
+            row = self.conn.execute("SELECT steps FROM routines WHERE name=?", (name,)).fetchone()
+            if row:
+                self.conn.execute("UPDATE routines SET runs=runs+1 WHERE name=?", (name,))
+                self.conn.commit()
+        return json.loads(row["steps"]) if row else None
+
+    def routines(self) -> list[dict]:
+        with self.lock:
+            rows = self.conn.execute("SELECT name, steps, runs FROM routines ORDER BY name").fetchall()
+        return [{"name": r["name"], "steps": json.loads(r["steps"]), "runs": r["runs"]} for r in rows]
+
+    def delete_routine(self, name: str) -> bool:
+        with self.lock:
+            cur = self.conn.execute("DELETE FROM routines WHERE name=?", (name,))
+            self.conn.commit()
+            return cur.rowcount > 0
 
     def stats(self) -> dict:
         with self.lock:

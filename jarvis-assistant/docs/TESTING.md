@@ -54,6 +54,21 @@ on both qwen3.5:4b and gemma4:e2b-it-qat: name, city and drink preference were
 extracted from personal statements, and nothing from "Open Spotify…" or "What's the
 weather like?".
 
+## Version 1.1: 3D interface and new tools
+
+| Check | Result |
+|---|---|
+| 3D interface rendered in headless Chromium with WebGL (SwiftShader) | idle, listening, thinking, executing, speaking and approval states captured; no JavaScript errors; no horizontal scroll at 1280×800 or 420×860; Approve button resolves the pending approval; typed commands reach JARVIS. About 14 fps under *software* rendering in the container; on a GTX 1660 Ti it is GPU-rendered (not measured here) |
+| Audio visualiser features | a 440 Hz tone lands in the expected low-mid bands; silence gives level 0 |
+| Interface server | the bundle is served only with the per-run token; path traversal under `/static/` is refused |
+| Organise folder + undo | 6 files sorted into categories; partial downloads (`.crdownload`) and files newer than 2 minutes left alone; undo restores all 6 and removes the empty category folders; needs approval |
+| Recent files | newest first, respects the day window |
+| Documents | `.docx` created with a title, headings and bullets, then read back; a real PDF's text extracted; `edit_file` makes a backup |
+| run_python / install_app | need approval; package ids such as `--source evil` or names with spaces are refused |
+| Routines | save, list, run (through the step runner), delete |
+| Configurable wake word | the `alexa` model downloads with its hash verified, scores 1.0 on "Alexa!" and 0.0 on "Hey Jarvis!" |
+| onnxruntime telemetry | `strace` showed 2 connection attempts to Microsoft's telemetry host per voice test run; 0 after the fix |
+
 ## Security review
 
 As this repository's CLAUDE.md requires, a security-review agent audited the code

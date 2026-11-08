@@ -70,23 +70,47 @@ def list_directory(ctx: ToolContext, path: str = "~", pattern: str = "*") -> dic
     return {"folder": str(folder), "count": len(entries), "entries": entries[:100]}
 
 
-@tool("Read a text file (code, notes, csv, logs, markdown).", taints=True, params={
+@tool("Read a file: text, code, csv, logs, markdown, Word (.docx) or PDF.", taints=True, params={
     "path": "file path", "offset": "character offset to start from for long files"},
     group="files")
 def read_file(ctx: ToolContext, path: str, offset: int = 0) -> str:
     p = ctx.paths.resolve(path)
     if not p.is_file():
         raise ToolError(f"{p} is not a file")
-    with open(p, "rb") as fh:
-        head = fh.read(4096)
-    if b"\0" in head:
-        raise ToolError(f"{p.name} is a binary file; I can only read text files")
-    text = p.read_text(encoding="utf-8", errors="replace")
+    text = extract_text(p)
     limit = max(1000, int(ctx.cfg.get("assistant.tool_result_chars", 4000)) - 400)
     chunk = text[offset: offset + min(limit, TEXT_LIMIT)]
     more = len(text) - (offset + len(chunk))
     suffix = f"\n…[{more} more characters; call again with offset={offset + len(chunk)}]" if more > 0 else ""
     return f"File {p} ({len(text)} chars):\n{chunk}{suffix}"
+
+
+def extract_text(p: Path) -> str:
+    """Text of a plain-text file, a Word document (.docx) or a PDF."""
+    suffix = p.suffix.lower()
+    if suffix == ".docx":
+        try:
+            import docx
+        except ImportError:
+            raise ToolError("reading Word files needs python-docx (pip install python-docx)")
+        d = docx.Document(str(p))
+        parts = [para.text for para in d.paragraphs]
+        for table in d.tables:
+            for row in table.rows:
+                parts.append(" | ".join(cell.text for cell in row.cells))
+        return "\n".join(parts)
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            raise ToolError("reading PDFs needs pypdf (pip install pypdf)")
+        reader = PdfReader(str(p))
+        return "\n\n".join((page.extract_text() or "") for page in reader.pages[:200])
+    with open(p, "rb") as fh:
+        head = fh.read(4096)
+    if b"\0" in head:
+        raise ToolError(f"{p.name} is a binary file; I can read text, Word (.docx) and PDF files")
+    return p.read_text(encoding="utf-8", errors="replace")
 
 
 def _write_risk(args: dict) -> Risk:
