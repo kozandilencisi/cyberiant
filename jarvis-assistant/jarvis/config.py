@@ -29,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
         "think": False,           # reasoning traces are too slow for voice
         "planner_think": False,
         "keep_alive": "30m",
+        "unload_on_exit": True,   # free the GPU when JARVIS quits
         "embed_on_cpu": True,     # keep VRAM for the chat model
         "request_timeout": 300,
     },
@@ -133,12 +134,52 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+class ConfigError(Exception):
+    """config.toml can't be read; the message says where and why."""
+
+
+def _validate(data: dict, defaults: dict, prefix: str = "") -> list[str]:
+    """Replace values whose type doesn't match the default (keeps JARVIS running)."""
+    problems = []
+    for key, value in list(data.items()):
+        if key not in defaults:
+            continue
+        default = defaults[key]
+        name = f"{prefix}{key}"
+        if isinstance(default, dict):
+            if isinstance(value, dict):
+                problems += _validate(value, default, name + ".")
+            else:
+                problems.append(f"[{name}] should be a section; using defaults")
+                data[key] = copy.deepcopy(default)
+        elif isinstance(default, bool):
+            if not isinstance(value, bool):
+                problems.append(f"{name} should be true/false; using {str(default).lower()}")
+                data[key] = default
+        elif isinstance(default, (int, float)) and not isinstance(default, bool):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                try:
+                    data[key] = type(default)(value)
+                except (TypeError, ValueError):
+                    problems.append(f"{name} should be a number; using {default}")
+                    data[key] = default
+        elif isinstance(default, str) and not isinstance(value, str):
+            problems.append(f"{name} should be text; using {default!r}")
+            data[key] = default
+        elif isinstance(default, list) and not isinstance(value, list):
+            problems.append(f"{name} should be a list; using the default")
+            data[key] = copy.deepcopy(default)
+    return problems
+
+
 class Config:
     """Dict-backed config with dotted lookups: cfg.get("llm.model")."""
 
     def __init__(self, data: dict | None = None, home: Path | None = None):
         self.home = home or jarvis_home()
-        self.data = _merge(DEFAULTS, data or {})
+        data = copy.deepcopy(data or {})
+        self.problems = _validate(data, DEFAULTS)
+        self.data = _merge(DEFAULTS, data)
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
@@ -146,8 +187,14 @@ class Config:
         path = path or home / "config.toml"
         data: dict = {}
         if path.exists():
-            with open(path, "rb") as fh:
-                data = tomllib.load(fh)
+            try:
+                with open(path, "rb") as fh:
+                    data = tomllib.load(fh)
+            except tomllib.TOMLDecodeError as exc:
+                raise ConfigError(f"{path} has a syntax error: {exc}. Fix or delete the file "
+                                  "(defaults are used when it is missing).") from None
+            except OSError as exc:
+                raise ConfigError(f"cannot read {path}: {exc}") from None
         cfg = cls(data, home)
         cfg.path = path
         return cfg

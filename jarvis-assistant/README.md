@@ -81,7 +81,12 @@ Things to say:
 * "Install VLC." (searches winget, asks before installing) · "Run a Python script that renames these photos by date."
 * "Save a routine called start work: open Outlook, open VS Code, show my to-do list." … "Run start work."
 
-Terminal commands: `/talk`, `/new`, `/memory [query]`, `/forget N`, `/tools`, `/status`, `/quit`.
+Terminal commands: `/talk`, `/new`, `/memory [query]`, `/forget N`, `/tools`, `/status`,
+`/ui` (reopen the interface window), `/quit`. Quitting unloads the model from the GPU.
+
+Only one JARVIS runs at a time (a second copy would hear every command twice). If Ollama
+isn't running, JARVIS starts it. Errors and start-up details go to
+`%USERPROFILE%\.jarvis\logs\jarvis.log`; tool executions go to `audit.log`.
 
 ## What it can do
 
@@ -237,7 +242,11 @@ reports PASS/FAIL for each item and writes `%USERPROFILE%\.jarvis\selftest.txt`.
 
 | Symptom | Fix |
 |---|---|
-| "Ollama is not reachable" | Start Ollama from the Start menu; check `ollama list`. |
+| "Ollama is not reachable" | JARVIS tries to start Ollama itself; if that fails, start it from the Start menu and check `ollama list`. |
+| "JARVIS is already running" | Another JARVIS window is open; close it (or end `python.exe` in Task Manager). |
+| "Configuration problem: … syntax error" | Fix the line it names in `%USERPROFILE%\.jarvis\config.toml`, or delete the file to use the defaults. |
+| Interface window closed by accident | Type `/ui` in the terminal. |
+| Anything else | Check `%USERPROFILE%\.jarvis\logs\jarvis.log` and run `.\jarvis.cmd selftest --audio`. |
 | "Model … is not installed" | `.\jarvis.cmd setup` |
 | Voice disabled at start | `.\jarvis.cmd doctor`. Usually missing voice models (run setup) or no microphone; pick one from `.\jarvis.cmd devices` and set `voice.input_device`. |
 | Wake word too sensitive / deaf | `voice.wake_threshold` (0.3–0.7) |

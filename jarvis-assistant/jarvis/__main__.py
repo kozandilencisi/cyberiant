@@ -16,11 +16,53 @@ import sys
 
 
 def _cfg(args):
-    from .config import Config
-    cfg = Config.load()
+    from .config import Config, ConfigError
+    try:
+        cfg = Config.load()
+    except ConfigError as exc:
+        print(f"Configuration problem: {exc}")
+        raise SystemExit(2)
+    for problem in cfg.problems:
+        print(f"[config] {problem}")
     if getattr(args, "model", None):
         cfg.set("llm.model", args.model)
     return cfg
+
+
+def _start_ollama(llm, wait: float = 25) -> bool:
+    """If Ollama is installed but not running, start `ollama serve` (your own install,
+    unchanged settings) and wait for it."""
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+
+    from urllib.parse import urlparse
+
+    from . import platform as plat
+    if (urlparse(llm.host).hostname or "") not in ("127.0.0.1", "localhost", "::1"):
+        return False  # a remote Ollama is not ours to start
+    local = os.environ.get("LOCALAPPDATA")
+    extra = [Path(local) / "Programs" / "Ollama"] if os.name == "nt" and local else []
+    exe = plat.find_executable("ollama", extra)
+    if not exe:
+        return False
+    print("Ollama is not running; starting it …")
+    flags = (0x00000008 | 0x08000000) if os.name == "nt" else 0   # DETACHED_PROCESS | CREATE_NO_WINDOW
+    try:
+        subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt")
+    except OSError:
+        return False
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        try:
+            llm.version()
+            print("Ollama started.")
+            return True
+        except Exception:
+            time.sleep(0.5)
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -110,13 +152,26 @@ def main(argv: list[str] | None = None) -> int:
         jv.agent.drain(60)
         return 0
 
+    from .instance import InstanceLock
     from .llm import OllamaError
+    from .logs import log, setup_logging
+    cfg.ensure_dirs()
+    log_path = setup_logging(cfg.home)
+    lock = InstanceLock(cfg.home / "jarvis.lock")
+    if not lock.acquire():
+        print("JARVIS is already running (only one copy can use the microphone). "
+              "Close the other window first.")
+        return 1
+    log.info("starting JARVIS (%s), model %s", cmd, cfg.get("llm.model"))
     jv = build(cfg)
     try:
         jv.llm.version()
     except OllamaError as exc:
-        print(f"Ollama is not reachable: {exc}\nStart Ollama (it normally runs in the tray) and retry.")
-        return 1
+        if not _start_ollama(jv.llm):
+            print(f"Ollama is not reachable: {exc}\nStart Ollama (it normally runs in the tray) and retry.")
+            log.error("ollama unreachable: %s", exc)
+            return 1
+    print(f"Log file: {log_path}")
     if not jv.llm.has_model(cfg.get("llm.model")):
         print(f"Model {cfg.get('llm.model')} is not installed. Run:  python -m jarvis setup")
         return 1

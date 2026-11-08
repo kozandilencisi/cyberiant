@@ -33,6 +33,7 @@ class HudServer:
         self.token = secrets.token_urlsafe(18)
         self.clients: list[queue.Queue] = []
         self.lock = threading.Lock()
+        self._closing = threading.Event()
         self.host = host
         self.port = port
         self.history: list[dict] = []
@@ -129,9 +130,11 @@ class HudServer:
                     try:
                         self.wfile.write(b": connected\n\n")
                         self.wfile.flush()
-                        while True:
+                        while not hud._closing.is_set():
                             try:
                                 msg = q.get(timeout=15)
+                                if msg is None:          # server shutting down
+                                    break
                                 self.wfile.write(f"data: {msg}\n\n".encode())
                             except queue.Empty:
                                 self.wfile.write(b": ping\n\n")
@@ -183,4 +186,15 @@ class HudServer:
         threading.Thread(target=self.httpd.serve_forever, name="jarvis-hud", daemon=True).start()
 
     def stop(self) -> None:
+        """Stop serving and end every open event stream, so windows show 'offline'."""
+        if self._closing.is_set():
+            return
+        self._closing.set()
+        with self.lock:
+            for q in self.clients:
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
         self.httpd.shutdown()
+        self.httpd.server_close()

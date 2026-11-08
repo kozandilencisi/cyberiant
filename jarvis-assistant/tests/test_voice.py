@@ -128,8 +128,8 @@ def test_voice_loop_end_to_end(home):
     # The agent answers: tokens stream into TTS and get played.
     before = len(player.played)
     for piece in ["It is ", "nine in the evening ", "in Tokyo, sir."]:
-        jv.bus.emit("token", text=piece)
-    jv.bus.emit("assistant", text="It is nine in the evening in Tokyo, sir.", seconds=1.0)
+        jv.bus.emit("token", text=piece, channel="voice")
+    jv.bus.emit("assistant", text="It is nine in the evening in Tokyo, sir.", seconds=1.0, channel="voice")
     deadline = time.time() + 60
     while len(player.played) == before and time.time() < deadline:
         time.sleep(0.2)

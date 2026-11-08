@@ -15,7 +15,9 @@ from typing import Callable
 
 import numpy as np
 
+from ..agent import SPOKEN_CHANNELS
 from ..approvals import ApprovalBroker, parse_yes_no
+from ..logs import log
 from .audio import BLOCK, RATE, MicStream, Player, audio_features, chime
 from .stt import SpeechToText, strip_wake_phrase
 from .tts import Speaker, make_engine
@@ -54,6 +56,9 @@ class VoiceLoop:
                                  float(cfg.get("voice.wake_threshold", 0.5)))
         self.mic = MicStream(cfg.get("voice.input_device"))
         self.busy = threading.Event()
+        self._pending = 0                 # spoken turns submitted but not yet answered
+        self._follow_up_ok = False
+        self._pending_lock = threading.Lock()
         self.captures: "queue.Queue[Future]" = queue.Queue()
         self.follow_up_until = 0.0
         self.running = False
@@ -62,11 +67,24 @@ class VoiceLoop:
         jv.bus.subscribe(self._on_event)
 
     # ---------------------------------------------------------------- events
+    def begin_turn(self) -> None:
+        """Mark a spoken turn as started (voice requests and commands typed in the 3D interface)."""
+        with self._pending_lock:
+            self._pending += 1
+        self.follow_up_until = 0
+        self.busy.set()
+
     def _on_event(self, kind: str, data: dict) -> None:
-        if kind == "token" and self.busy.is_set():
+        spoken = data.get("channel") in SPOKEN_CHANNELS
+        if kind == "token" and spoken:
             self.speaker.feed(data["text"])
-        elif kind == "assistant" and self.busy.is_set():
+        elif kind == "assistant" and spoken:
             self.speaker.flush()
+            with self._pending_lock:
+                self._pending = max(0, self._pending - 1)
+                # Only a spoken request earns the no-wake-word follow-up window; after a
+                # command typed in the interface the mic should not open by itself.
+                self._follow_up_ok = data.get("channel") == "voice"
             threading.Thread(target=self._finish_turn, daemon=True).start()
         elif kind == "plan" and self.busy.is_set():
             self.speaker.say(f"Certainly. That's {len(data['steps'])} steps; I'll report back when done.")
@@ -80,9 +98,13 @@ class VoiceLoop:
     def _finish_turn(self) -> None:
         self.speaker.wait(120)
         time.sleep(0.25)
+        with self._pending_lock:
+            if self._pending:      # a newer spoken turn is already running: leave it alone
+                return
+            self.busy.clear()
         self.mic.clear()
-        self.follow_up_until = time.time() + float(self.cfg.get("voice.follow_up_seconds", 5))
-        self.busy.clear()
+        if self._follow_up_ok:
+            self.follow_up_until = time.time() + float(self.cfg.get("voice.follow_up_seconds", 5))
         self.jv.bus.emit("state", state="idle")
 
     def _approval_hook(self, item: dict) -> None:
@@ -173,8 +195,7 @@ class VoiceLoop:
         if not text:
             self.jv.bus.emit("state", state="idle")
             return
-        self.follow_up_until = 0
-        self.busy.set()
+        self.begin_turn()
         self.submit(text, "voice")
 
     def _barge_in(self) -> None:
@@ -182,15 +203,49 @@ class VoiceLoop:
         self.jv.agent.cancel.set()
 
     def run(self) -> None:
+        """Run until stop(); errors are logged and the loop carries on."""
         self.mic.start()
         self.running = True
+        self._greet()
+        failures, last_failure = 0, 0.0
+        while self.running:
+            try:
+                self._run_once()
+            except Exception as exc:
+                failures = failures + 1 if time.time() - last_failure < 60 else 1
+                last_failure = time.time()
+                log.exception("voice loop error")
+                self.log(f"[voice] recovered from an error: {type(exc).__name__}: {exc}")
+                self.jv.bus.emit("state", state="idle")
+                time.sleep(min(10, 0.5 * 2 ** failures))
+                if failures >= 3:
+                    self._restart_mic()
+
+    def _restart_mic(self) -> None:
+        self.log("[voice] restarting the microphone")
+        try:
+            self.mic.stop()
+        except Exception:
+            pass
+        try:
+            self.mic.start()
+        except Exception as exc:
+            self.log(f"[voice] microphone unavailable: {exc}")
+
+    def _greet(self) -> None:
         name = self.cfg.get("assistant.name", "JARVIS")
         honor = self.cfg.get("assistant.honorific", "")
-        hint = "Say 'Hey Jarvis' when you need me." if self.wake else "Press Enter to talk."
+        word = str(self.cfg.get("voice.wake_word", "hey_jarvis"))
+        word = "your wake word" if word.endswith(".onnx") else f"'{word.removesuffix('_v0.1').replace('_', ' ').title()}'"
+        hint = f"Say {word} when you need me." if self.wake else "Press Enter or Space to talk."
         self.speaker.say(f"{name} online{', ' + honor if honor else ''}. {hint}")
         self.speaker.wait(30)
         self.mic.clear()
-        speech_run: list[np.ndarray] = []
+        self._speech_run: list[np.ndarray] = []
+        self._silent_reads = 0
+
+    def _run_once(self) -> None:
+        """Process roughly one 80 ms audio block (or one queued approval answer)."""
         while self.running:
             # approval answers requested by the broker hook
             try:
@@ -204,7 +259,12 @@ class VoiceLoop:
                 pass
             chunk = self.mic.read(0.5)
             if chunk is None:
+                self._silent_reads += 1
+                if self._silent_reads >= 20:  # 10 s without any audio: the device went away
+                    self._silent_reads = 0
+                    self._restart_mic()
                 continue
+            self._silent_reads = 0
             self._emit_mic(chunk, time.time() < self.follow_up_until)
             if self.ptt.is_set():
                 self.ptt.clear()
@@ -237,13 +297,13 @@ class VoiceLoop:
                     continue
             if not self.busy.is_set() and time.time() < self.follow_up_until:
                 if self.vad.is_speech(chunk, 0.6):
-                    speech_run.append(chunk)
-                    if len(speech_run) >= 3:  # 240 ms of speech: treat as a follow-up
+                    self._speech_run.append(chunk)
+                    if len(self._speech_run) >= 3:  # 240 ms of speech: treat as a follow-up
                         self.follow_up_until = 0
-                        self._handle_request(preroll=speech_run)
-                        speech_run = []
+                        run, self._speech_run = self._speech_run, []
+                        self._handle_request(preroll=run)
                 else:
-                    speech_run = []
+                    self._speech_run = []
 
     def stop(self) -> None:
         self.running = False

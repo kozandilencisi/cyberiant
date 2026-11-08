@@ -140,7 +140,7 @@ def ollama_models(cfg: Config, assume_yes: bool = False, model: str | None = Non
             continue
         if _confirm(f"Pull {name} ({why}) into Ollama now?", assume_yes):
             last = ""
-            def progress(status: str) -> None:
+            def progress(status: str, name: str = name) -> None:
                 nonlocal last
                 sys.stdout.write(f"\r  {name}: {status[:60]:60s}")
                 sys.stdout.flush()

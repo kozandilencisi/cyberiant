@@ -9,6 +9,7 @@ import time
 import webbrowser
 
 from ..approvals import ApprovalBroker, parse_yes_no
+from ..logs import log
 
 CYAN, AMBER, DIM, GREEN, RED, RESET = "\033[96m", "\033[93m", "\033[2m", "\033[92m", "\033[91m", "\033[0m"
 
@@ -16,7 +17,7 @@ HELP = """Commands:
   /talk          speak now (push-to-talk)        /new      start a fresh conversation
   /memory [q]    list or search memories          /forget N delete memory #N
   /tools         list available tools             /status   model, memory, voice status
-  /quit          exit
+  /ui            reopen the 3D interface window   /quit     exit
 Anything else is sent to JARVIS. Approve actions by typing y or n when asked."""
 
 
@@ -47,14 +48,18 @@ class Console:
 
     # ------------------------------------------------------------------ agent
     def submit(self, text: str, channel: str = "text") -> None:
+        # Commands typed in the 3D interface are answered out loud, like voice ones.
+        if channel == "hud" and self.voice is not None:
+            self.voice.begin_turn()
         self.jobs.put((text, channel))
 
     def _worker(self) -> None:
         while True:
             text, channel = self.jobs.get()
             try:
-                self.jv.agent.ask(text, channel="voice" if channel == "voice" else "text")
-            except Exception as exc:
+                self.jv.agent.ask(text, channel=channel if channel in ("voice", "hud") else "text")
+            except Exception as exc:  # Agent.ask already handles errors; this is a last resort
+                log.exception("agent worker")
                 self._out(f"{RED}[error] {exc}{RESET}")
             finally:
                 self.jobs.task_done()
@@ -138,6 +143,12 @@ class Console:
             if jv.memory:
                 print(f"  memory: {jv.memory.stats()}")
             print(f"  voice: {'on' if self.voice else 'off'}  HUD: {self.hud.url if self.hud else 'off'}")
+        elif cmd == "/ui":
+            if self.hud is None:
+                print("The interface is off (started with --no-hud).")
+            else:
+                from .window import open_window
+                self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
         elif cmd == "/talk":
             if self.voice:
                 self.voice.ptt.set()
@@ -214,10 +225,13 @@ class Console:
                     self.window.terminate()
                 except Exception:
                     pass
+            if self.hud is not None:
+                self.hud.stop()
             jv.shutdown()
 
     def _run_voice(self) -> None:
         try:
             self.voice.run()
         except Exception as exc:
+            log.exception("voice stopped")
             self.log(f"{RED}[voice] stopped: {exc}{RESET}")

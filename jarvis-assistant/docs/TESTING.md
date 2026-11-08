@@ -71,6 +71,44 @@ weather like?".
 | Real model picks the new tools (`qwen3.5:4b`, 57 tools) | 9/10: organise, recent files, install (→ winget search first), routines, undo, read PDF, Python, open app, system status. The miss: "write a Word document" chose `write_file`, which now produces a real `.docx` too |
 | v1.1 security review fixes | Saved routines replay as untrusted (approval needed above read-only) and can't nest. `save_routine` won't silently replace. Approval text always shows `run_python` arguments, refuses code too long to show, marks anything cut off, and escapes terminal/bidi control characters. `recent_files` respects the sandbox. Organise/undo stay inside the folder and never follow redirected subfolders. winget search can't inject options and installs use `--source winget` only. `.py` counts as executable. Stricter script CSP. pypdf ≥ 6. Regression tests for each |
 
+## Full audit (version 1.2)
+
+Static analysis: pyflakes plus Ruff with the bug-pattern rule sets (F, B, PLE and others).
+Every finding was fixed or confirmed as intentional, and both now pass clean. Each fix
+below has a regression test that reproduced the original failure first.
+
+| Problem found | Effect before the fix | Fix |
+|---|---|---|
+| Interrupt race in the voice loop | interrupting a slow turn could mark the *new* turn finished, so its answer was never spoken | per-turn counter |
+| Any error stopped the voice loop | voice died for the rest of the session | errors are logged and the loop recovers (back-off; mic restart after repeated failures) |
+| Unplugged or sleeping microphone | silent, permanent deafness | watchdog restarts the mic after 10 s without audio |
+| Unexpected exception inside a turn | UI stuck on "thinking", voice stuck "busy" | every turn ends with an answer and an idle state; the error goes to the log |
+| Connection to Ollama dropped mid-reply | the half-finished reply ("Hel") was treated as complete | an answer without Ollama's end marker is reported as a lost connection |
+| Stopping the interface server left event streams open | windows never noticed JARVIS had gone | streams closed; the window shows "offline" |
+| Model kept in VRAM after quitting | about 3.7 GB of the 6 GB GPU held for 30 minutes | models unloaded on exit; shutdown can't hang |
+| Two JARVIS instances possible | every command heard and answered twice | OS file lock; the second copy is refused |
+| Ollama not running at start-up was fatal | JARVIS just exited | starts your installed Ollama (localhost only) and waits for it |
+| Syntax error in config.toml | raw traceback | clear message naming the line and column; wrong value types fall back to defaults with a warning |
+| Changing the embedding model | semantic memory silently compared incompatible vectors | model recorded, memories re-embedded in the background, mismatched vectors never compared |
+| Unbounded in-memory history | slow memory growth in long sessions | capped at 200 messages (the full history stays in memory.db) |
+| Commands typed in the interface | answered silently, in text-chat style | spoken, in voice style; no open mic afterwards |
+| No error log | nothing to diagnose on your PC | `~/.jarvis/logs/jarvis.log` (rotating, with API-key-shaped strings redacted, including in tracebacks) |
+| Logging tied to the first JARVIS home in a process | logs went to the wrong place after a home change | the handler follows the current home |
+| `find_executable` could run a program planted in the current folder (Windows searches it first) | a planted `ollama.bat` could run | known absolute install folders first; anything in the current folder is refused |
+| Closed interface window | no way back without restarting | `/ui` |
+| 3D core rendered at a full 60 fps while idle and silent | needless GPU load | about 30 fps when idle; no rendering while hidden |
+
+New automated coverage: robustness (19 tests), the 3D interface in Chromium (5:
+WebGL render under the strict CSP, every state, captions, Approve/Deny, Space, click, Esc,
+typing, offline indicator), terminal command execution and blocklist, closing apps, and
+start-up paths through the real CLI (Ollama auto-start, bad config, second instance).
+
+**Complete workflow with real components** (`tests/test_workflow.py`): synthesized
+"Hey Jarvis! … Create a folder called Projects on my desktop." → wake word → Whisper heard
+"Create a folder called Projects on my Desktop" → real `qwen3.5:4b` agent → `create_folder`
+→ the folder exists on disk → Kokoro spoke the answer. Agent turn: 212 s on the shared
+4-core CPU container (the GTX 1660 Ti will be much faster; run `jarvis bench` there).
+
 ## Security review
 
 As this repository's CLAUDE.md requires, a security-review agent audited the code

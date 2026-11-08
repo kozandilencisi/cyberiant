@@ -12,6 +12,7 @@ from typing import Any, Callable
 from .config import Config
 from .events import EventBus
 from .llm import ChatResult, Ollama, OllamaError
+from .logs import log
 from .memory import Memory
 from .tools.context import ToolExecutor
 from .tools.registry import Registry
@@ -66,6 +67,8 @@ _VERBS = re.compile(
     r"\b(open|launch|start|search|find|look up|research|create|make|write|save|send|summari[sz]e|"
     r"play|set|remind|move|copy|delete|check|compare|download|list|read|tell|close|add|turn|"
     r"take|email|note|put|show|get)\b", re.I)
+SPOKEN_CHANNELS = ("voice", "hud")   # replies to these are spoken and kept short
+MAX_HISTORY = 200                     # in-memory turns kept (older ones live in memory.db)
 _TEXT_TOOL_CALL = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 
 
@@ -101,6 +104,8 @@ class Agent:
                                                 cfg.get("assistant.history_turns", 10))
             for sid in memory.unsummarized_sessions():
                 self._jobs.put(lambda sid=sid: self._summarize_session(sid))
+            if memory.needs_reembed:
+                self._jobs.put(memory.reembed)
 
     # ------------------------------------------------------------------ utils
     @property
@@ -286,14 +291,16 @@ class Agent:
             self.bus.emit("user", text=text, channel=channel)
             self.bus.emit("state", state="thinking")
             start = time.perf_counter()
+            style = "voice" if channel in SPOKEN_CHANNELS else "text"
 
             def stream(piece: str) -> None:
-                self.bus.emit("token", text=piece)
+                self.bus.emit("token", text=piece, channel=channel)
                 if on_token:
                     on_token(piece)
 
+            answer = ""
             try:
-                context = self._context_block(text, channel)
+                context = self._context_block(text, style)
                 mode = self.cfg.get("assistant.planner", "auto")
                 steps: list[str] = []
                 if mode == "always" or (mode == "auto" and needs_plan(text)):
@@ -308,7 +315,13 @@ class Agent:
                                 *self._history_messages(), user_msg]
                     answer = self._loop(messages, on_token=stream)
             except OllamaError as exc:
+                log.warning("model unavailable: %s", exc)
                 answer = f"I can't reach my language model right now: {exc}"
+                stream(answer)
+            except Exception as exc:  # a bug must never leave the turn (and the UI) hanging
+                log.exception("turn failed: %r", text[:200])
+                answer = (f"Sorry, something went wrong while handling that ({type(exc).__name__}). "
+                          "The details are in the JARVIS log.")
                 stream(answer)
             finally:
                 self.busy.clear()
@@ -317,12 +330,13 @@ class Agent:
                 answer = "Done."
             self.history += [{"role": "user", "content": text},
                              {"role": "assistant", "content": answer}]
+            self.history = self.history[-MAX_HISTORY:]
             if self.memory is not None:
                 self.memory.add_message("user", text)
                 self.memory.add_message("assistant", answer)
                 if self.cfg.get("memory.auto_extract", True) and _PERSONAL.search(text):
                     self._jobs.put(lambda: self._extract_facts(text, answer))
-            self.bus.emit("assistant", text=answer, seconds=time.perf_counter() - start)
+            self.bus.emit("assistant", text=answer, seconds=time.perf_counter() - start, channel=channel)
             self.bus.emit("state", state="idle")
             return answer
 
@@ -340,7 +354,7 @@ class Agent:
             try:
                 job()
             except Exception:
-                pass
+                log.exception("background job failed")
             finally:
                 self._jobs.task_done()
 

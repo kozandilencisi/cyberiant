@@ -48,6 +48,10 @@ class Jarvis:
     def shutdown(self) -> None:
         if self.scheduler:
             self.scheduler.stop()
+        if self.cfg.get("llm.unload_on_exit", True):
+            # Ollama would otherwise keep ~3.7 GB of VRAM busy for keep_alive (30 min).
+            for model in {self.cfg.get("llm.model"), self.cfg.get("llm.embed_model")} - {None, ""}:
+                self.llm.unload(model)
         for c in self.mcp_clients:
             c.close()
 

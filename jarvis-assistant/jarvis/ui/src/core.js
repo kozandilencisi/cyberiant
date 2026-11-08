@@ -184,8 +184,13 @@ export function createCore(canvas) {
     if (running) { last = performance.now(); requestAnimationFrame(frame); }
   });
 
+  let lastRender = 0;
   function frame(now) {
     if (!running) return;
+    // Idle and silent: ~30 fps is indistinguishable here and halves GPU work.
+    const calm = (state === "idle" || state === "offline") && level < 0.02 && levelTarget < 0.02;
+    if (calm && now - lastRender < 32) { requestAnimationFrame(frame); return; }
+    lastRender = now;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     t += dt;

@@ -60,13 +60,20 @@ def powershell(script: str, *, timeout: float = 30, input_text: str | None = Non
 
 
 def find_executable(name: str, extra_dirs: list[Path] | None = None) -> str | None:
+    """Find an installed program. Known absolute install folders win; a PATH hit is only
+    accepted if it is absolute and not in the current folder (Windows searches the
+    current folder first, so a planted ollama.bat/.com there must never be run)."""
+    for d in extra_dirs or []:
+        if not d.is_absolute():
+            continue
+        for candidate in (d / f"{name}.exe", d / name, d / f"{name}.cmd", d / f"{name}.bat"):
+            if candidate.is_file():
+                return str(candidate)
     found = shutil.which(name)
     if found:
-        return found
-    for d in extra_dirs or []:
-        for candidate in (d / name, d / f"{name}.exe", d / f"{name}.cmd", d / f"{name}.bat"):
-            if candidate.exists():
-                return str(candidate)
+        p = Path(found)
+        if p.is_absolute() and p.parent.resolve() != Path.cwd().resolve():
+            return found
     return None
 
 

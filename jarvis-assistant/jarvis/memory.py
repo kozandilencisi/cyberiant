@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS reminders(
     id INTEGER PRIMARY KEY, due REAL, text TEXT, created REAL, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS todos(
     id INTEGER PRIMARY KEY, text TEXT, created REAL, done INTEGER DEFAULT 0, done_at REAL);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS routines(
     name TEXT PRIMARY KEY, steps TEXT NOT NULL, created REAL, runs INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS plans(
@@ -82,7 +83,9 @@ def _unpack(blob: bytes) -> array.array:
 
 
 def _cosine(a, b) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    if len(a) != len(b):   # vectors from a different embedding model: not comparable
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     return dot / (na * nb) if na and nb else 0.0
@@ -120,6 +123,35 @@ class Memory:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.commit()
         self.session_id: int | None = None
+        self.needs_reembed = False
+        if embed_model:
+            with self.lock:
+                row = self.conn.execute("SELECT value FROM meta WHERE key='embed_model'").fetchone()
+                has_vectors = self.conn.execute(
+                    "SELECT 1 FROM facts WHERE embedding IS NOT NULL LIMIT 1").fetchone()
+                if row is None or row["value"] != embed_model:
+                    self.needs_reembed = bool(has_vectors) and row is not None
+                    self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)",
+                                      (embed_model,))
+                    self.conn.commit()
+
+    def reembed(self, batch: int = 32) -> int:
+        """Recompute all fact vectors (after the embedding model changed)."""
+        with self.lock:
+            rows = self.conn.execute("SELECT id, text FROM facts").fetchall()
+        done = 0
+        for i in range(0, len(rows), batch):
+            chunk = rows[i:i + batch]
+            vecs = self.embed([r["text"] for r in chunk])
+            if not vecs:
+                return done
+            with self.lock:
+                self.conn.executemany("UPDATE facts SET embedding=? WHERE id=?",
+                                      [(_pack(v), r["id"]) for v, r in zip(vecs, chunk, strict=False)])
+                self.conn.commit()
+            done += len(chunk)
+        self.needs_reembed = False
+        return done
 
     # -- embeddings --------------------------------------------------------
     def embed(self, texts: list[str], *, query: bool = False) -> list[list[float]] | None:

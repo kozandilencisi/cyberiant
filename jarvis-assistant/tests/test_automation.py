@@ -222,7 +222,7 @@ def test_approval_summaries_show_everything_and_escape_controls():
     assert "NOT shown" in t.summary({"code": "x = 1\n" * 1000})
     s = REGISTRY.get("write_file").summary({"path": "a.txt\x1b[2K\x1b[1Ahidden", "content": "x"})
     assert "\x1b" not in s and "\\u001b" in s
-    assert "‮" not in REGISTRY.get("open_app").summary({"name": "evil‮exe.txt"})
+    assert "\u202e" not in REGISTRY.get("open_app").summary({"name": "evil\u202eexe.txt"})
 
 
 def test_run_python_refuses_unreviewable_code(tmp_path):
@@ -258,3 +258,35 @@ def test_search_apps_rejects_option_injection(tmp_path):
 def test_python_files_count_as_executable():
     assert REGISTRY.get("open_path").effective_risk({"path": "tool.py"}) == Risk.MEDIUM
     assert REGISTRY.get("write_file").effective_risk({"path": "tool.py", "mode": "create"}) == Risk.HIGH
+
+
+# ----------------------------------------------------------- terminal and app control
+def test_run_command_executes_with_approval_and_blocks_destructive(tmp_path):
+    assert _ex(tmp_path).execute("run_command", {"command": "echo hello"}).denied
+    ex = _ex(tmp_path, ApproveAllApprover())
+    out = ex.execute("run_command", {"command": "echo jarvis-ok", "working_directory": str(tmp_path)})
+    assert out.ok and "jarvis-ok" in out.content and "exit code 0" in out.content
+    out = ex.execute("run_command", {"command": "rm -rf /", "working_directory": str(tmp_path)})
+    assert not out.ok and "blocklist" in out.content            # refused even though approved
+
+
+def test_close_app_terminates_process(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+    if sys.platform == "win32" or not shutil.which("sleep"):
+        pytest.skip("POSIX process test")
+    proc = subprocess.Popen(["sleep", "60"])
+    try:
+        assert _ex(tmp_path).execute("close_app", {"name": "sleep"}).denied     # medium: asks
+        out = _ex(tmp_path, ApproveAllApprover()).execute("close_app", {"name": "sleep"})
+        assert out.ok, out.content
+        assert proc.wait(5) is not None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_close_app_refuses_critical_processes(tmp_path):
+    out = _ex(tmp_path, ApproveAllApprover()).execute("close_app", {"name": "python"})
+    assert not out.ok and "critical" in out.content

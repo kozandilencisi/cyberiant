@@ -14,7 +14,7 @@ from .config import Config
 from .llm import Ollama, OllamaError
 
 PACKAGES = ["numpy", "psutil", "sounddevice", "onnxruntime", "faster_whisper", "ctranslate2",
-            "kokoro_onnx"]
+            "kokoro_onnx", "docx", "pypdf"]
 
 
 def recommend_model(vram_mb: int | None, ram_gb: float) -> tuple[str, str]:

@@ -1,6 +1,7 @@
 """Minimal Ollama client (stdlib only) with streaming chat, tools and embeddings."""
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -129,6 +130,18 @@ class Ollama:
             payload["format"] = fmt
         result = ChatResult()
         start = time.perf_counter()
+        try:
+            self._stream_chat(payload, result, start, on_token, on_thinking, should_stop)
+        except OllamaError:
+            raise
+        except (OSError, http.client.HTTPException, json.JSONDecodeError, ValueError) as exc:
+            # connection dropped / timed out / Ollama restarted mid-reply
+            raise OllamaError(f"connection to Ollama lost during the reply ({type(exc).__name__}: {exc})") from None
+        result.total_seconds = time.perf_counter() - start
+        return result
+
+    def _stream_chat(self, payload, result, start, on_token, on_thinking, should_stop) -> None:
+        finished = stopped = False
         with self._request("/api/chat", payload) as resp:
             for line in resp:
                 if not line.strip():
@@ -154,14 +167,17 @@ class Ollama:
                         result.first_token_seconds = time.perf_counter() - start
                     result.tool_calls.extend(msg["tool_calls"])
                 if chunk.get("done"):
+                    finished = True
                     result.prompt_tokens = chunk.get("prompt_eval_count", 0)
                     result.eval_tokens = chunk.get("eval_count", 0)
                     result.eval_seconds = chunk.get("eval_duration", 0) / 1e9
                     result.prompt_seconds = chunk.get("prompt_eval_duration", 0) / 1e9
                 if should_stop and should_stop():
+                    stopped = True
                     break
-        result.total_seconds = time.perf_counter() - start
-        return result
+        if not finished and not stopped:
+            # Ollama always ends a reply with {"done": true}; without it the reply is cut off.
+            raise ConnectionError("the reply ended before Ollama finished it")
 
     def embed(self, model: str, texts: Iterable[str], cpu: bool = True) -> list[list[float]]:
         payload: dict[str, Any] = {"model": model, "input": list(texts), "keep_alive": "30m"}
@@ -171,6 +187,6 @@ class Ollama:
 
     def unload(self, model: str) -> None:
         try:
-            self._json("/api/generate", {"model": model, "keep_alive": 0}, timeout=30)
-        except OllamaError:
+            self._json("/api/generate", {"model": model, "keep_alive": 0}, timeout=10)
+        except Exception:   # best effort: never block shutdown
             pass

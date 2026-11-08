@@ -40,7 +40,7 @@ def _python_summary(a: dict) -> str:
               "script_path": "existing .py file to run instead of code",
               "args": "command-line arguments for the script",
               "timeout_seconds": "max runtime (default 60, max 600)"},
-      group="automation", taints=True, describe=lambda a: _python_summary(a))
+      group="automation", taints=True, describe=_python_summary)
 def run_python(ctx: ToolContext, code: str = "", script_path: str = "", args: list[str] | None = None,
                timeout_seconds: int = 60) -> str:
     if not code and not script_path:

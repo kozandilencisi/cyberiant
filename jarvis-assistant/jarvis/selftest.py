@@ -206,6 +206,76 @@ def t_mic(cfg: Config):
     return f"peak level {peak}/32767" + ("  (very quiet - check mic)" if peak < 800 else "")
 
 
+@check("documents (Word create/read, PDF)")
+def t_documents(cfg: Config):
+    import docx
+    from .tools.files import extract_text
+    path = Path(tempfile.gettempdir()) / "jarvis-selftest.docx"
+    d = docx.Document()
+    d.add_heading("JARVIS selftest", level=1)
+    d.add_paragraph("Documents work.")
+    d.save(str(path))
+    text = extract_text(path)
+    path.unlink(missing_ok=True)
+    import importlib.util
+    assert importlib.util.find_spec("pypdf"), "pypdf is not installed"
+    assert "Documents work." in text, text
+    return "docx round-trip ok, pypdf available"
+
+
+@check("recent files + organise (dry run, Downloads)")
+def t_files(cfg: Config):
+    from .tools.automation import plan_organize
+    downloads = plat.known_folder("downloads")
+    if not downloads or not downloads.is_dir():
+        return "SKIP no Downloads folder"
+    moves = plan_organize(downloads)
+    newest = max((p.stat().st_mtime for p in downloads.iterdir() if p.is_file()), default=0)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(newest)) if newest else "none"
+    return f"{len(moves)} files would be sorted (nothing moved); newest file {when}"
+
+
+@check("3D interface server + bundle")
+def t_interface(cfg: Config):
+    import threading
+    import urllib.request
+    from .approvals import ApprovalBroker
+    from .events import EventBus
+    from .tools.registry import REGISTRY, load_builtin_tools
+    from .ui.hud import HudServer
+    load_builtin_tools()
+
+    class _JV:
+        bus, registry, memory = EventBus(), REGISTRY, None
+
+        class agent:
+            cancel = threading.Event()
+
+    _JV.cfg = cfg
+    hud = HudServer(_JV(), lambda *a: None, ApprovalBroker(_JV.bus), port=0)
+    hud.start()
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        page = opener.open(hud.url, timeout=5).read()
+        js = opener.open(f"http://127.0.0.1:{hud.port}/static/jarvis-ui.js?t={hud.token}", timeout=5).read()
+        assert b"jarvis-token" in page and len(js) > 100_000
+    finally:
+        hud.stop()
+    from .ui.window import _candidates
+    browsers = _candidates()
+    return f"served OK; window via {Path(browsers[0]).name if browsers else 'default browser'}"
+
+
+@check("single-instance lock")
+def t_lock(cfg: Config):
+    from .instance import InstanceLock
+    a = InstanceLock(cfg.home / "selftest.lock")
+    b = InstanceLock(cfg.home / "selftest.lock")
+    assert a.acquire() and not b.acquire()
+    a.release()
+    return "a second JARVIS would be refused"
+
+
 @check("media play/pause key")
 def t_media():
     plat.impl.media_key("media_play_pause")
@@ -242,6 +312,10 @@ def main(cfg: Config, audio: bool = False, everything: bool = False) -> int:
     t_tts(cfg, play=audio)
     t_stt(cfg)
     t_wake(cfg)
+    t_documents(cfg)
+    t_files(cfg)
+    t_interface(cfg)
+    t_lock(cfg)
     if audio:
         t_mic(cfg)
     if everything:
