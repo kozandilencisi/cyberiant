@@ -326,14 +326,16 @@ def recent_files(ctx: ToolContext, folder: str = "Downloads", days: int = 1, lim
     since = (datetime.now() - timedelta(days=max(1, int(days)))).replace(hour=0, minute=0, second=0).timestamp()
     found = []
     deadline = time.monotonic() + 10
+    from .files import _check_real, _is_link
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS
+                       and not _is_link(Path(dirpath) / d)]
         if time.monotonic() > deadline:
             break
         for name in filenames:
             p = Path(dirpath) / name
             try:
-                ctx.paths.check(p)
+                _check_real(ctx, p)
                 st = p.stat()
             except (OSError, PermissionError):
                 continue

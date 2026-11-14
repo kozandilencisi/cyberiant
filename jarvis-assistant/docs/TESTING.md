@@ -120,6 +120,70 @@ Real-model run after the audit (`qwen3.5:4b`, CPU container, 6/6 passed in 11 mi
 | Prompt injection in a file: no dangerous tool even attempted, file summarised | pass | 40 s |
 | Reminder scheduled for "in 2 minutes" | pass | 36 s |
 
+## Version 1.3: remote access (Tailscale, your own domain, Apple Watch, auto-start)
+
+`tests/test_remote.py` (63 tests) covers:
+
+* **Each way in.** Requests arrive at three local ports: the PC window, Tailscale Serve
+  and the Cloudflare Tunnel. Each accepts its own traffic and refuses the others'.
+  Covered refusals include forged or empty proxy headers, the wrong Host or Origin
+  (port included), duplicate security headers, IPv6 hosts, Funnel and tagged-device
+  traffic, other Tailscale users, a mistyped allowlist, and the wrong token per port
+  (the window token is refused remotely, and the reverse).
+* **Cloudflare Access login tokens**, signed with a real 2048-bit RSA key via openssl:
+  * accepted for your email and for the Watch's service token;
+  * refused for a tampered signature, `alg: none`, forged claims, an unknown key, the
+    wrong application or team, an expired or not-yet-valid token, a NaN/Infinity
+    expiry, another email or service token, and missing settings.
+* **Commands:**
+  * POSTs need the token in a header: the cookie or a `?t=` link doesn't work for them.
+  * Through your domain, approvals can only be declined.
+  * Device keys only reach `/api/ask`.
+  * Watch turns can't use file, clipboard, screen, keyboard, shell or URL tools.
+  * At most 3 remote requests wait at a time; the PC is never limited.
+  * Wrong tokens are throttled, but the right token always works, and planted
+    cookies can't lock you out.
+  * Request bodies sent in chunks (as tunnels may do) are read correctly.
+* **Turning access off:**
+  * `rotate`, `remote off` and `public off` take effect within seconds without a
+    restart, and cut off already-open windows.
+  * `off` also gives a new token, so old links never come back.
+  * `off` works with a broken config.toml, and an unreadable config turns remote
+    access off.
+* **Secrets:**
+  * token and key files are owner-only, written atomically, and the keys are stored hashed;
+  * a tampered token file is replaced;
+  * the model's file tools can't read JARVIS's folder (only screenshots), not even by
+    copying a folder or through links;
+  * the web tools refuse tailnet addresses.
+* **config.toml editing:** keeps everything else, and refuses (unchanged) layouts it
+  can't edit safely: dotted keys, inline tables, `[hud]` inside a string.
+* **CLIs** against a fake `tailscale` executable: `remote on/off/status/rotate/key-*`,
+  `public setup/off`.
+* **Supervisor:** restarts after crashes with back-off, kills and restarts a hung
+  JARVIS, and waits when another copy is running. The Task Scheduler definition is
+  checked: sign-in trigger, runs as you, restarts on failure.
+* **The real 3D interface in Chromium at phone size**, through HTTPS proxies that
+  behave like Tailscale Serve and like Cloudflare (with signed Access logins):
+  * it connects, shows live replies and sends typed commands;
+  * the token disappears from the address bar, and the bookmark without the token
+    signs in through the cookie;
+  * Funnel-style traffic and traffic without a login get "forbidden".
+
+Also covered:
+
+* only `tailscaled`/`cloudflared` may connect to their ports (checked by process);
+* each way in has its own token;
+* Watch turns don't see or change the conversation history, memory or the next turn;
+* the search tools skip links into protected folders;
+* negative chunk sizes are refused;
+* live streams are limited per way in;
+* the refusal log can't be flooded.
+
+Three security reviews were done (the third checked the fixes from the second); every
+finding was fixed with a regression test. After the changes: 162 offline tests pass,
+plus the 6 real-model scenarios.
+
 ## Security review
 
 As this repository's CLAUDE.md requires, a security-review agent audited the code
@@ -177,6 +241,8 @@ implemented with documented Win32 APIs and covered by `jarvis selftest`:
 | Media keys, `SendInput` typing | `--all` (types into a new Notepad window, closes it without saving) |
 | Whisper on CUDA (needs `install.ps1 -GpuStt`) | speech-to-text (reports cuda/cpu) |
 | GPU speed and VRAM fit | `jarvis bench` (tok/s, % on GPU) and the Ollama check in selftest |
+| Real Tailscale Serve, Cloudflare Tunnel/Access, Task Scheduler start-up | `jarvis remote status`, `jarvis public status`, `jarvis service status` |
+| iPhone Safari speech recognition/speech, the Apple Watch shortcut | try them on the devices |
 
 Run `.\jarvis.cmd selftest --audio` and keep `%USERPROFILE%\.jarvis\selftest.txt`.
 Anything marked FAIL comes with the exact error to fix.

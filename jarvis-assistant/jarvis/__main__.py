@@ -15,13 +15,17 @@ import argparse
 import sys
 
 
-def _cfg(args):
-    from .config import Config, ConfigError
+def _cfg(args, lenient: bool = False):
+    from .config import Config, ConfigError, jarvis_home
     try:
         cfg = Config.load()
     except ConfigError as exc:
         print(f"Configuration problem: {exc}")
-        raise SystemExit(2)
+        if not lenient:
+            raise SystemExit(2)
+        # Switching remote access off must work even with a broken config.toml.
+        cfg = Config({}, home=jarvis_home())
+        cfg.path = jarvis_home() / "config.toml"
     for problem in cfg.problems:
         print(f"[config] {problem}")
     if getattr(args, "model", None):
@@ -74,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--hud", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--no-voice", action="store_true")
     run.add_argument("--push-to-talk", action="store_true", help="no wake word; use /talk or the HUD button")
+    run.add_argument("--headless", action="store_true", help=argparse.SUPPRESS)
+    run.add_argument("--parent-pid", type=int, help=argparse.SUPPRESS)
     sub.add_parser("chat", help="text chat only")
     d = sub.add_parser("doctor", help="inspect this computer")
     d.add_argument("--json", action="store_true")
@@ -91,7 +97,13 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     sub.add_parser("devices", help="list audio devices")
     r = sub.add_parser("remote", help="use the interface from your phone via Tailscale (private)")
-    r.add_argument("action", choices=["on", "off", "status", "rotate"])
+    r.add_argument("action", choices=["on", "off", "status", "rotate", "key-add", "key-list", "key-revoke"])
+    r.add_argument("name", nargs="?", help="device name for key-add / key-revoke")
+    pb = sub.add_parser("public", help="reach JARVIS at your own domain (Cloudflare Tunnel + Access)")
+    pb.add_argument("action", choices=["setup", "status", "off"])
+    sv = sub.add_parser("service", help="start JARVIS automatically at sign-in and keep it running")
+    sv.add_argument("action", choices=["install", "uninstall", "start", "stop", "status"])
+    sub.add_parser("supervise", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     cmd = args.cmd or "run"
 
@@ -108,9 +120,26 @@ def main(argv: list[str] | None = None) -> int:
         return selftest.main(_cfg(args), audio=args.audio, everything=args.all)
     if cmd == "remote":
         from .ui import remote
+        cfg = _cfg(args, lenient=args.action == "off")
+        cfg.ensure_dirs()
+        return remote.cli(cfg, args.action, args.name)
+    if cmd == "public":
+        from .ui import public_cli
+        cfg = _cfg(args, lenient=args.action == "off")
+        cfg.ensure_dirs()
+        return public_cli.cli(cfg, args.action)
+    if cmd == "service":
+        from . import service
         cfg = _cfg(args)
         cfg.ensure_dirs()
-        return remote.cli(cfg, args.action)
+        if args.action == "install":
+            return service.install(cfg)
+        if args.action == "uninstall":
+            return service.uninstall(cfg)
+        return service.control(cfg, args.action)
+    if cmd == "supervise":
+        from . import service
+        return service.supervise(_cfg(args))
     if cmd == "devices":
         from .voice.audio import list_devices
         print(list_devices())
@@ -167,8 +196,9 @@ def main(argv: list[str] | None = None) -> int:
     lock = InstanceLock(cfg.home / "jarvis.lock")
     if not lock.acquire():
         print("JARVIS is already running (only one copy can use the microphone). "
-              "Close the other window first.")
-        return 1
+              "Close the other window first, or stop the background copy: jarvis.cmd service stop")
+        from .service import EXIT_ALREADY_RUNNING
+        return EXIT_ALREADY_RUNNING
     log.info("starting JARVIS (%s), model %s", cmd, cfg.get("llm.model"))
     jv = build(cfg)
     try:
@@ -192,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "hud", False):
         cfg.set("hud.enabled", True)
     Console(jv, voice=not getattr(args, "no_voice", False),
-            hud=not getattr(args, "no_hud", False)).run()
+            hud=not getattr(args, "no_hud", False),
+            headless=getattr(args, "headless", False), parent_pid=getattr(args, "parent_pid", None)).run()
     return 0
 
 

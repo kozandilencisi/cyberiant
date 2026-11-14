@@ -420,7 +420,7 @@ def test_cli_launch_modes(monkeypatch, tmp_path, argv, expect_voice, expect_hud)
             self.cfg, self.llm = cfg, FakeLLM()
 
     class FakeConsole:
-        def __init__(self, jv, voice=True, hud=True):
+        def __init__(self, jv, voice=True, hud=True, **kw):
             seen.update(voice=voice, hud=hud and jv.cfg.get("hud.enabled", True),
                         wake=jv.cfg.get("voice.wake_mode"))
 

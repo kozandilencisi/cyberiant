@@ -109,6 +109,9 @@ class VoiceLoop:
 
     def _approval_hook(self, item: dict) -> None:
         req = item["req"]
+        if item.get("origin") == "public":   # no spoken approvals for requests from the internet
+            self.speaker.say("A request from outside needs approval. Please approve it on the screen or over Tailscale.")
+            return
         high = req.risk.name == "HIGH"
         self.speaker.say(f"I need your approval to {req.summary[0].lower() + req.summary[1:]}. "
                          + ("Say 'confirm' to go ahead." if high else "Shall I go ahead?"))

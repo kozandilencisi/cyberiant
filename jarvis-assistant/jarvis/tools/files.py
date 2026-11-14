@@ -166,12 +166,13 @@ def find_files(ctx: ToolContext, pattern: str, folder: str = "~", max_results: i
     hits: list[str] = []
     deadline = time.monotonic() + 12
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+                       and not _is_link(Path(dirpath) / d)]
         for name in filenames:
             if fnmatch.fnmatch(name.lower(), pat):
                 full = Path(dirpath) / name
                 try:
-                    ctx.paths.check(full)
+                    _check_real(ctx, full)
                 except PermissionError:
                     continue
                 hits.append(str(full))
@@ -192,13 +193,14 @@ def search_in_files(ctx: ToolContext, text: str, folder: str = "Documents",
     results = []
     deadline = time.monotonic() + 15
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+                       and not _is_link(Path(dirpath) / d)]
         for name in filenames:
             if not fnmatch.fnmatch(name.lower(), file_pattern.lower()):
                 continue
             full = Path(dirpath) / name
             try:
-                ctx.paths.check(full)
+                _check_real(ctx, full)
                 if full.stat().st_size > 2_000_000:
                     continue
                 with open(full, "r", encoding="utf-8", errors="ignore") as fh:
@@ -244,6 +246,29 @@ def move_path(ctx: ToolContext, source: str, destination: str) -> str:
     return f"Moved {src} → {dst}"
 
 
+def _is_link(p: Path) -> bool:
+    return p.is_symlink() or _is_junction(p)
+
+
+def _check_real(ctx: ToolContext, p: Path) -> None:
+    """Check a file found while walking a folder, and also where it really is, so a link
+    inside an allowed folder can't lead into a protected one."""
+    if _is_link(p):
+        raise PermissionError(f"{p} is a link")
+    ctx.paths.check(p)
+    ctx.paths.check(p.resolve())
+
+
+def _is_junction(p: Path) -> bool:
+    """Windows junctions are links that is_symlink() doesn't report."""
+    if hasattr(os.path, "isjunction"):
+        return os.path.isjunction(p)
+    try:   # mount point (junction) or symlink; not OneDrive's cloud placeholders
+        return getattr(os.lstat(p), "st_reparse_tag", 0) in (0xA0000003, 0xA000000C)
+    except OSError:
+        return False
+
+
 @tool("Copy a file or folder.", risk=Risk.LOW, risk_fn=_dest_risk("destination", Risk.LOW), params={
     "source": "existing path", "destination": "new path or target folder"}, group="files",
       describe=lambda a: f"Copy {a.get('source')} → {a.get('destination')}")
@@ -255,7 +280,19 @@ def copy_path(ctx: ToolContext, source: str, destination: str) -> str:
     if dst.exists():
         raise ToolError(f"{dst} already exists")
     if src.is_dir():
-        shutil.copytree(src, dst)
+        # Check everything inside first: copying a folder must not lift protected files
+        # (keys, JARVIS's token/config, browser profiles) out to a readable place.
+        for dirpath, dirnames, filenames in os.walk(src):
+            for name in dirnames + filenames:
+                p = Path(dirpath) / name
+                if p.is_symlink() or _is_junction(p):
+                    raise ToolError(f"not copied: {p} is a link; copy its target folder directly")
+                try:
+                    ctx.paths.check(p)
+                    ctx.paths.check(p.resolve())
+                except PermissionError as exc:
+                    raise ToolError(f"not copied: {exc}") from None
+        shutil.copytree(src, dst, symlinks=True)
     else:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)

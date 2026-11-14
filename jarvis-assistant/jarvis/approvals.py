@@ -43,10 +43,11 @@ class ApprovalBroker:
         self._lock = threading.Lock()
         self.pending: dict | None = None
         self.hooks: list[Callable[[dict], None]] = []
+        self.origin: str | None = None     # channel of the turn being run (set by the console)
 
     def request(self, req: ApprovalRequest, timeout: float) -> bool:
         event = threading.Event()
-        item = {"id": next(self._ids), "req": req, "event": event, "answer": None}
+        item = {"id": next(self._ids), "req": req, "event": event, "answer": None, "origin": self.origin}
         with self._lock:
             self.pending = item
         self.bus.emit("approval_request", id=item["id"], tool=req.tool, summary=req.summary,

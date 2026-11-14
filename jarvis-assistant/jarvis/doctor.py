@@ -107,11 +107,34 @@ def inspect(cfg: Config) -> dict:
     }
     from .ui import remote
     report["remote"] = {"mode": cfg.get("hud.remote", "off"), "tailscale": remote.tailscale_exe(),
-                        "users": cfg.get("hud.tailscale_users", [])}
+                        "users": cfg.get("hud.tailscale_users", []),
+                        "public": cfg.get("public.hostname", "") if cfg.get("public.enabled") else ""}
+    report["exposed"] = exposed_ports()
     vram = report["gpus"][0]["vram_total_mb"] if report["gpus"] else None
     model, why = recommend_model(vram, report["system"]["ram_gb"])
     report["recommendation"] = {"model": model, "reason": why, "configured": cfg.get("llm.model")}
     return report
+
+
+RISKY_PORTS = {22: "SSH", 3389: "Remote Desktop", 5900: "VNC", 11434: "Ollama",
+               7979: "JARVIS", 7980: "JARVIS", 7981: "JARVIS"}
+
+
+def exposed_ports() -> list[dict]:
+    """TCP ports listening on every network interface (not just this PC) that matter for
+    remote access. JARVIS itself only ever listens on 127.0.0.1."""
+    try:
+        import psutil
+        found = {}
+        for c in psutil.net_connections(kind="tcp"):
+            if c.status != psutil.CONN_LISTEN or not c.laddr:
+                continue
+            ip, port = c.laddr.ip, c.laddr.port
+            if port in RISKY_PORTS and not (ip.startswith("127.") or ip == "::1"):
+                found[port] = {"port": port, "what": RISKY_PORTS[port], "address": ip}
+        return sorted(found.values(), key=lambda d: d["port"])
+    except Exception:
+        return []
 
 
 def render(report: dict) -> str:
@@ -152,6 +175,11 @@ def render(report: dict) -> str:
     who = (f"; users: {', '.join(rm.get('users') or []) or 'anyone in your tailnet'}"
            if rm.get("mode") == "tailscale" else "")
     lines.append(f"Remote    {rm.get('mode', 'off')} (Tailscale {'found' if rm.get('tailscale') else 'not installed'}{who})")
+    if rm.get("public"):
+        lines.append(f"Public    https://{rm['public']} (Cloudflare Tunnel + Access)")
+    for e in report.get("exposed", []):
+        lines.append(f"Network   {bad} {e['what']} (port {e['port']}) listens on {e['address']}, i.e. other "
+                     f"computers can try to reach it. Turn it off unless you need it.")
     r = report["recommendation"]
     lines.append(f"Model     recommended {r['model']} ({r['reason']}); configured {r['configured']}")
     return "\n".join(lines)

@@ -33,8 +33,9 @@ def _check_host(url: str, allow_private: bool) -> None:
         return
 
     def _bad(ip: ipaddress._BaseAddress) -> bool:
+        # not is_global also covers 100.64.0.0/10 (Tailscale and carrier NAT addresses).
         return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                or ip.is_multicast or ip.is_unspecified)
+                or ip.is_multicast or ip.is_unspecified or not ip.is_global)
 
     if host.lower() in ("localhost", "localhost.localdomain") or host.lower().endswith(".localhost"):
         raise ToolError(f"{host} is a local address; blocked for safety")

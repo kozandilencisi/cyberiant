@@ -247,6 +247,11 @@ export function createCore(canvas) {
 
 // ------------------------------------------------------------------ app
 const TOKEN = document.querySelector('meta[name="jarvis-token"]').content;
+// "local" = the window on the PC; "tailnet"/"public" = a phone or laptop elsewhere.
+const ZONE = (document.querySelector('meta[name="jarvis-zone"]') || {}).content || "local";
+const REMOTE = ZONE === "tailnet" || ZONE === "public";
+// The link's ?t= token is now in a cookie (remote) or the page; keep it out of the address bar.
+if (/[?&]t=/.test(location.search)) history.replaceState(null, "", location.pathname);
 const $ = (id) => document.getElementById(id);
 const coreApi = createCore($("core"));
 const caption = $("caption"), you = $("you"), label = $("label"), activity = $("activity");
@@ -291,6 +296,7 @@ function handle(e) {
       show(caption, streaming.slice(-220));
       clearTimeout(captionTimer); break;
     case "assistant":
+      if (e.channel === "remote" || e.channel === "public") speak(e.text);
       show(caption, (e.text || "").slice(0, 260));
       clearTimeout(captionTimer);
       captionTimer = setTimeout(() => caption.classList.remove("on"), 9000);
@@ -306,7 +312,10 @@ function handle(e) {
     case "approval_request":
       pendingApproval = e.id;
       $("ap-text").textContent = e.summary;
-      $("ap-risk").textContent = e.risk === "HIGH" ? "High-risk action · say “confirm” or click" : "Say “yes” or click";
+      $("ap-risk").textContent = e.risk === "HIGH"
+        ? (ZONE === "public" ? "High-risk action · approve it on your PC or over Tailscale"
+          : REMOTE ? "High-risk action · tap Approve to allow" : "High-risk action · say “confirm” or click")
+        : REMOTE ? "Tap Approve or Deny" : "Say “yes” or click";
       document.body.classList.add("asking");
       coreApi.setState("approval"); setLabel("approval");
       break;
@@ -318,36 +327,76 @@ function handle(e) {
 }
 
 function connect() {
-  const es = new EventSource(`/events?t=${encodeURIComponent(TOKEN)}`);
+  // Remote pages authenticate with their HttpOnly cookie, so the token stays out of URLs.
+  const es = new EventSource(REMOTE ? "/events" : `/events?t=${encodeURIComponent(TOKEN)}`);
   es.onopen = () => { document.body.classList.remove("offline"); state(base); };
   es.onerror = () => { document.body.classList.add("offline"); coreApi.setState("offline"); setLabel("offline"); };
   es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (err) { console.error(err); } };
 }
 
-// Keyboard: Space = talk, "/" = type, Esc = stop / close input.
+// Talking: on the PC the PC's microphone listens (push-to-talk); on a phone or laptop
+// elsewhere the device's own speech recognition is used and replies are spoken there.
 const input = $("text");
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let speechUnlocked = false;
+function unlockSpeech() {          // iOS only lets a page speak after a tap
+  if (!REMOTE || speechUnlocked || !window.speechSynthesis) return;
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  speechUnlocked = true;
+}
+function speak(text) {
+  if (!REMOTE || !speechUnlocked || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.slice(0, 1200));
+  u.lang = "en-GB";
+  speechSynthesis.speak(u);
+}
+function openTyping() { document.body.classList.add("typing"); input.focus(); }
+function talk() {
+  if (!REMOTE) { post("/api/ptt"); state("listening"); return; }
+  unlockSpeech();
+  if (!Recognition) { openTyping(); return; }
+  const rec = new Recognition();
+  rec.lang = "en-GB"; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.onresult = (ev) => {
+    const t = (ev.results[0][0].transcript || "").trim();
+    if (t) post("/api/send", { text: t });
+  };
+  rec.onerror = () => { state(base); flash("Didn't catch that"); };
+  rec.onend = () => { if (coreApi.state === "listening") state(base); };
+  state("listening");
+  try { rec.start(); } catch (err) { openTyping(); }
+}
+
+// Keyboard: Space = talk, "/" = type, Esc = stop / close input.
 document.addEventListener("keydown", (ev) => {
   if (document.activeElement === input) {
     if (ev.key === "Escape") { input.blur(); document.body.classList.remove("typing"); }
     return;
   }
-  if (ev.key === "/" ) { ev.preventDefault(); document.body.classList.add("typing"); input.focus(); }
-  else if (ev.code === "Space") { ev.preventDefault(); post("/api/ptt"); state("listening"); }
+  if (ev.key === "/" ) { ev.preventDefault(); openTyping(); }
+  else if (ev.code === "Space") { ev.preventDefault(); talk(); }
   else if (ev.key === "Escape") post("/api/stop");
 });
 $("form").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  unlockSpeech();
   const t = input.value.trim();
   if (t) post("/api/send", { text: t });
   input.value = ""; input.blur(); document.body.classList.remove("typing");
 });
 $("ap-yes").onclick = () => post("/api/approve", { id: pendingApproval, approved: true });
 $("ap-no").onclick = () => post("/api/approve", { id: pendingApproval, approved: false });
-$("core").addEventListener("click", () => { post("/api/ptt"); state("listening"); });
+$("core").addEventListener("click", talk);
+if (REMOTE) {
+  document.body.classList.add("remote");
+  $("hint").addEventListener("click", openTyping);
+}
 
-fetch(`/api/status?t=${encodeURIComponent(TOKEN)}`).then((r) => r.json()).then((s) => {
+fetch("/api/status", { headers: { "X-Jarvis-Token": TOKEN } }).then((r) => r.json()).then((s) => {
   $("model").textContent = s.model || "";
-  if (s.wake) $("hint").textContent = `“${s.wake}” · Space to talk · / to type · Esc to stop`;
+  if (REMOTE) $("hint").textContent = "Tap the core to talk · tap here to type";
+  else if (s.wake) $("hint").textContent = `“${s.wake}” · Space to talk · / to type · Esc to stop`;
 }).catch(() => {});
 connect();
 window.__jarvis = { handle, core: coreApi };   // used by the automated UI test

@@ -29,6 +29,7 @@ class TurnState:
     images: list[str] = field(default_factory=list)  # base64 images to attach next
     known_urls: set[str] = field(default_factory=set)   # exact URLs the user / search results gave
     routine_depth: int = 0                               # >0 while a saved routine is running
+    allowed_tools: set[str] | None = None                # set = only these tools (Apple Watch)
 
 
 @dataclass
@@ -85,13 +86,22 @@ class ToolExecutor:
         self.max_chars = max_chars
 
     def denied_tools(self) -> set[str]:
-        return {n for n, v in self.policy.overrides.items() if v == "deny"}
+        denied = {n for n, v in self.policy.overrides.items() if v == "deny"}
+        allowed = self.ctx.turn.allowed_tools
+        if allowed is not None:
+            denied |= {n for n in self.registry.tools if n not in allowed}
+        return denied
 
     def execute(self, name: str, raw_args: Any) -> ToolOutcome:
         t: Tool | None = self.registry.get(name)
         if t is None:
             known = ", ".join(sorted(self.registry.tools))
             return ToolOutcome(name, False, f"Error: unknown tool '{name}'. Available: {known}")
+        allowed = self.ctx.turn.allowed_tools
+        if allowed is not None and name not in allowed:
+            reason = f"{name} is not available from this device"
+            self.ctx.bus.emit("tool_denied", tool=name, args={}, reason=reason)
+            return ToolOutcome(name, False, reason, denied=True)
         args, err = coerce_args(t, raw_args)
         if err:
             return ToolOutcome(name, False, f"Error calling {name}: {err}.")

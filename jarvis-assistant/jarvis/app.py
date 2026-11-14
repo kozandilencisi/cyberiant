@@ -82,7 +82,11 @@ def build(cfg: Config | None = None, *, approver: Approver | None = None,
                       readonly_roots=[cfg.home, INSTALL_DIR, Path(sys.prefix), Path(sys.base_prefix),
                                       *[Path(os.path.expandvars(os.path.expanduser(p)))
                                         for p in cfg.get("permissions.readonly_paths", [])]],
-                      known_folder=plat.known_folder)
+                      known_folder=plat.known_folder,
+                      # JARVIS's own folder (token, keys, config, logs, window profile) is off
+                      # limits to the model, wherever JARVIS_HOME is and whatever deny_paths
+                      # says; only its screenshots are readable.
+                      private=(cfg.home, [cfg.home / "screenshots"]))
     scheduler = Scheduler(memory, bus, notify=plat.impl.notify) if memory else None
     ctx = ToolContext(cfg=cfg, llm=llm, paths=guard, bus=bus, memory=memory, scheduler=scheduler)
     executor = ToolExecutor(reg, policy, ctx, audit,

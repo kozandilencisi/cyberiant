@@ -50,7 +50,10 @@ optional, since CPU transcription is fine).
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
-| Use the interface from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
+| Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
+| Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |
+| Apple Watch key | `.\jarvis.cmd remote key-add watch` (`key-list`, `key-revoke`) |
+| Start with Windows, auto-restart | `.\jarvis.cmd service install` (`start`, `stop`, `status`, `uninstall`) |
 
 **The interface.** JARVIS opens a chromeless window (Edge "app" mode, already on
 Windows 11, with its own empty profile) showing a Three.js holographic core. The core
@@ -110,46 +113,130 @@ isn't running, JARVIS starts it. Errors and start-up details go to
 | Delegation | OpenCode for coding tasks, Hermes Agent for long or skill-based jobs | high |
 | Extensibility | Python plugins (`%USERPROFILE%\.jarvis\plugins`), external MCP servers as tools, JARVIS itself as an MCP server | configurable |
 
-## Use it from your phone or laptop (Tailscale)
+## Use it from your phone, laptop or Apple Watch
 
-JARVIS can be reached from your other devices through [Tailscale](https://tailscale.com),
-**privately**: only devices signed in to your own tailnet can open it. It is never put on
-the public internet.
+The same JARVIS (same model, memory, tools, history) running on your PC can be used from
+your other devices in two ways. Both can be on at once. Everything still runs on the PC,
+so it must be on, awake and online.
 
-1. Install Tailscale on the PC and on your phone/laptop, and sign in to the same account
-   on both (https://tailscale.com/download).
-2. On the PC, in the JARVIS folder:
+| Way in | Address | Who can get in | Good for |
+|---|---|---|---|
+| **Tailscale** (private) | `https://<pc>.<tailnet>.ts.net:7443` | your own devices with Tailscale on | phone/laptop, full control |
+| **Your domain** (public address) | `https://example.com` | only after a Cloudflare login as you | any browser, Apple Watch |
 
-   ```bat
-   jarvis.cmd remote on
-   ```
+JARVIS listens on 127.0.0.1 only, with a separate port for each way in (7979 PC window,
+7980 Tailscale Serve, 7981 Cloudflare Tunnel), so no inbound firewall rule or open router
+port is needed. Ollama stays on 127.0.0.1:11434.
 
-   The first time, Tailscale may print a link to enable *Serve* and *HTTPS certificates*
-   for your tailnet: open it, approve, and the command continues. It then prints your link:
-   `https://<your-pc>.<tailnet>.ts.net:7443/?t=<token>`.
-3. Start JARVIS as usual (`jarvis.cmd`), open that link on your phone and bookmark it.
+### 1. Keep JARVIS running
 
-From the phone you get the same interface: type commands, approve or deny actions, press
-Stop, and watch replies live. Voice stays on the PC (its microphone and speakers), so
-JARVIS speaks its replies out loud there.
+```bat
+jarvis.cmd service install
+jarvis.cmd service start
+```
 
-* It works anywhere (home Wi-Fi, mobile data, abroad) while Tailscale is switched on in
-  the phone. No public address or port forwarding is needed.
-* Only you: `remote on` writes your own Tailscale login into `config.toml` as
-  `tailscale_users = ["you@example.com"]`. Add other logins there to let them in, or set
-  `tailscale_users = []` to allow anyone in your tailnet.
-* The link works like a password. `jarvis.cmd remote rotate` makes a new one (restart
-  JARVIS afterwards); `jarvis.cmd remote off` turns remote access off completely.
-* `jarvis.cmd remote status` shows what Tailscale is serving and your link.
+JARVIS then starts by itself when you sign in to Windows (no terminal window), restarts
+after a crash or if it stops answering (checked every 30 s), and logs to
+`%USERPROFILE%\.jarvis\logs\` (links with tokens are never written there).
+`service status | stop | uninstall` manage it. Tailscale and cloudflared run as Windows
+services and reconnect by themselves after restarts and network drops.
+So the PC doesn't fall asleep while plugged in: `powercfg /change standby-timeout-ac 0`.
+JARVIS runs as you, not as a Windows service, because it needs your microphone, speakers
+and files: after a reboot it starts once you sign in.
 
-How it is protected: JARVIS still listens on 127.0.0.1 only, and Tailscale Serve relays
-your tailnet to it over HTTPS. Every remote request must carry the identity Tailscale
-attaches to a signed-in person's device (Tailscale removes forged copies), the Host must
-be this PC's own Tailscale name, POSTs must come from that origin, and the token is
-required. Requests through **Funnel** (Tailscale's public-internet feature) carry no
-identity and are refused, and port 7443 is not one Funnel can publish anyway. Requests
-from tagged devices (servers, not people) are refused too. Every remote command is
-logged with the Tailscale login that sent it.
+### 2. Private: Tailscale
+
+1. Install Tailscale on the PC and on your phone, signed in to the same account.
+2. `jarvis.cmd remote on`. The first time, Tailscale may print a link to enable *Serve*
+   and *HTTPS*: open it, approve, and the command continues. It prints your link.
+3. Open the link on your phone; it remembers you afterwards.
+
+Only your own Tailscale login is accepted (`remote on` writes it to `tailscale_users`).
+Requests must carry the identity Tailscale Serve adds (it deletes forged copies), so
+Funnel (public) traffic and tagged devices are refused, and port 7443 is not one Funnel
+can publish. `remote rotate` makes a new link (old ones stop working at once), `remote
+off` turns it off (and retires the link), `remote status` shows the link. The Tailscale
+and domain links are separate, so turning one off doesn't affect the other.
+
+### 3. Your own domain: Cloudflare Tunnel + Cloudflare Access
+
+Tailscale Funnel only serves `*.ts.net` names, so a custom domain needs its own HTTPS entry
+point. Cloudflare (free plan) provides it: a **Tunnel** (`cloudflared`, an outbound
+connection from your PC, no open ports, automatic HTTPS certificates) and **Access**
+(Cloudflare asks for your login before any request reaches your PC). JARVIS then checks
+Cloudflare's signed login token itself, so a missing or wrong Access policy fails closed.
+Cloudflare decrypts and re-encrypts the traffic it relays; the Tailscale way in avoids that.
+
+1. **Cloudflare account and domain.** Sign up at dash.cloudflare.com, *Add a domain*,
+   enter your domain, pick the **Free** plan. Cloudflare lists two nameservers.
+2. **At your registrar** (e.g. VentraIP: *Domain names → your domain → DNS / Nameservers →
+   Custom nameservers*), replace the nameservers with Cloudflare's two. Your registrar
+   stays the same. Check the DNS records Cloudflare imported first: keep any you use
+   (email!), delete parking records. Cloudflare emails you when the domain is active.
+3. **Tunnel.** Cloudflare dashboard → *Zero Trust* (choose a team name; the Free plan) →
+   *Networks → Tunnels → Create a tunnel* → *Cloudflared* → name it `jarvis` → choose
+   Windows. Install cloudflared (`winget install --id Cloudflare.cloudflared`), then run the
+   `cloudflared.exe service install <token>` command it shows **in an Administrator
+   Command Prompt**. The token is a secret: paste it only there. cloudflared now runs as a
+   Windows service: it starts at boot and reconnects by itself.
+4. **Public hostname** (same screen, next step): subdomain empty, your domain, service
+   **HTTP** → `127.0.0.1:7981`. Save.
+5. **Access application.** *Zero Trust → Access → Applications → Add → Self-hosted*:
+   your domain; session duration e.g. 1 month; login method *One-time PIN* (email code)
+   or Google. Policy: *Allow*, *Emails* = your email. Save, open the application again
+   and copy its **Application Audience (AUD) tag**.
+6. **Apple Watch** (optional): *Access → Service auth → Create service token* named
+   `apple-watch`; copy the Client ID and Client Secret (the secret is shown once). Add a
+   second policy to the application: *Service Auth*, *Service Token* = `apple-watch`.
+7. **On the PC:** `jarvis.cmd public setup` asks for the domain, team name, AUD tag, your
+   email and (optionally) the Watch's Client ID, checks them with Cloudflare, saves them,
+   and prints your first-visit link `https://example.com/?t=…`.
+
+`jarvis.cmd public status` checks the setup; `jarvis.cmd public off` turns it off at once.
+
+### iPhone
+
+Open the link in Safari (Tailscale on, or after the Cloudflare login), then *Share → Add
+to Home Screen* for a full-screen JARVIS app. Tap the core to talk: the phone's own
+speech recognition listens and JARVIS's replies are spoken by the phone (the PC stays
+quiet). *Tap here to type* opens the keyboard. Over Tailscale you can approve actions;
+through your public domain you can only **decline** them (approve on the PC or over
+Tailscale), so a stolen Cloudflare session can't get anything approved.
+
+### Apple Watch
+
+The Watch can't open web apps, so it uses a Siri Shortcut that talks to JARVIS's
+`/api/ask` endpoint with its own key. That key can only ask questions, and those
+questions only get information tools: time, weather, web search, calculations, recalling
+your memories, reminders, to-dos and PC status. No files, clipboard, screen, apps or
+commands, and Watch questions don't enter your conversation history or memory.
+
+1. On the PC: `jarvis.cmd remote key-add watch` and keep the `jk_…` key it shows.
+2. On the iPhone, *Shortcuts → +*, name it **Ask Jarvis**, and add these actions:
+   * **Dictate Text**
+   * **Get Contents of URL**: `https://example.com/api/ask`, Method **POST**, Headers:
+     `CF-Access-Client-Id` = the Client ID, `CF-Access-Client-Secret` = the Client Secret,
+     `Authorization` = `Bearer jk_…`; Request Body **JSON**: `text` = *Dictated Text*.
+   * **Get Dictionary Value**: `answer` from *Contents of URL*
+   * **Speak Text**: *Dictionary Value*
+3. Shortcut settings (ⓘ): turn on **Show on Apple Watch**.
+4. On the Watch: "Hey Siri, Ask Jarvis", or add the shortcut as a complication.
+
+Lost the Watch? `jarvis.cmd remote key-revoke watch` and delete the service token in Cloudflare.
+
+### Optional: Tailscale access controls
+
+With only your own devices in the tailnet the default policy is fine. To be explicit,
+in the Tailscale admin console → *Access controls*, allow only your account to reach the
+PC's JARVIS port (the PC's Tailscale IP is on its *Machines* page):
+
+```json
+"hosts":  {"jarvis-pc": "100.x.y.z"},
+"grants": [{"src": ["you@example.com"], "dst": ["jarvis-pc"], "ip": ["tcp:7443"]}]
+```
+
+Keep your other rules (a policy with only this grant blocks everything else). Don't tag
+the PC itself: a tagged machine has no owner login, so `remote on` couldn't tell whose it is.
 
 ## Security model
 
@@ -179,10 +266,26 @@ logged with the Tailscale login that sent it.
   (formatting disks, wiping shadow copies, recursive deletes of a drive, piping
   downloads into a shell, disabling Defender, …).
 * **Network.** The web tools refuse private and loopback addresses (SSRF guard), so a
-  malicious page can't make JARVIS call your router or the Ollama API. The HUD listens
-  on 127.0.0.1 only and needs a random per-run token; foreign origins and host headers
-  are rejected (CSRF and DNS-rebinding protection). Remote access is off by default;
-  when on, it is tailnet-only via Tailscale Serve (see above).
+  malicious page can't make JARVIS call your router, the Ollama API or anything in your
+  tailnet (100.64.0.0/10). The interface listens on 127.0.0.1 only and needs the token;
+  foreign origins and host headers are rejected (CSRF and DNS-rebinding protection).
+* **Remote access** (off by default; see above). Each way in has its own local port,
+  claimed exclusively, and its own rules, so a proxy pointed at the wrong port is
+  refused. Tailscale: Serve's identity header, your login, this PC's name. Your domain:
+  a Cloudflare Access login whose RS256 signature, application (AUD), team, expiry and
+  email JARVIS verifies itself. On Windows JARVIS also checks that the program
+  connecting is really `tailscaled` / `cloudflared`, so other software on the PC can't
+  pose as them. Each way in has its own token (then a `__Host-`, HttpOnly, Secure
+  cookie); the PC window has a separate token that is new every run.
+  Commands need the token in a request header and the page's own origin (no CSRF).
+  Duplicate security headers are refused. Wrong tokens/keys are throttled. Through the
+  public domain approvals can only be declined, and can't be given by voice either (a
+  page it opened could say "confirm"). Apple Watch requests get information tools only
+  and are kept out of your conversation history and memory. At most 3 remote requests
+  wait at a time. `off` and `rotate` apply within
+  seconds, also to windows already open, and `off` also works if config.toml is broken
+  (an unreadable config turns remote access off). Remote commands are logged with the
+  login that sent them.
 * **Delegation.** OpenCode receives the task in an attached file (never on a command
   line), and text with cmd.exe metacharacters is refused if Hermes/OpenCode is a `.cmd`
   launcher. Approval prompts show the full task.
@@ -199,9 +302,13 @@ logged with the Tailscale login that sent it.
   DNS-rebinding race is theoretically possible. The HUD token travels in the URL
   because browsers' EventSource can't send headers; it is never sent as a referrer.
   It is per-run, except with remote access on, where it is kept in
-  `%USERPROFILE%\.jarvis\hud-token` so a bookmark survives restarts (the model can't
-  read that file). Anyone with an unlocked device in your tailnet and the link can
-  control JARVIS, so use `tailscale_users` and `remote rotate` if a device is lost.
+  `%USERPROFILE%\.jarvis\hud-token` (only your account can read it). The model's file
+  tools can't read anything in JARVIS's own folder except screenshots (not the token,
+  keys, config, logs or the window's browser profile), not even by copying a folder or
+  through links. Someone with your unlocked phone, signed in, could
+  use JARVIS: if a device is lost, `remote rotate`, `remote key-revoke`, and remove the
+  device in Tailscale / end its sessions in Cloudflare Access. Through your domain,
+  Cloudflare can see the traffic it relays. Local programs running as you are trusted.
   Plugins you install are trusted code.
 
 Config lives in `%USERPROFILE%\.jarvis\config.toml` (template written by setup; all
@@ -262,9 +369,11 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 100 automated tests (99 offline + 1 live web): tools, permissions and the
+* 163 automated tests (162 offline + 1 live web): tools, permissions and the
   prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
-  and the 3D interface in Chromium, voice, error recovery and start-up paths. Plus 6
+  and the 3D interface in Chromium, voice, error recovery and start-up paths, and remote
+  access (Tailscale, Cloudflare Access login checks with real RSA signatures, the
+  interface on a phone-sized browser through both, Apple Watch keys, the supervisor). Plus 6
   real-model scenarios, including the complete voice → model → action → speech workflow.
 * Voice with real models: wake word matches the reference openWakeWord within 0.007;
   the full loop "Hey Jarvis → VAD → Whisper → agent → Kokoro speech" ran through a
@@ -297,6 +406,9 @@ reports PASS/FAIL for each item and writes `%USERPROFILE%\.jarvis\selftest.txt`.
 | `remote on`: "Tailscale is not installed" / "not connected" | Install Tailscale from tailscale.com/download, open it and sign in, then rerun. |
 | Phone shows "forbidden" | Phone not signed in to the same tailnet, login not in `tailscale_users`, an old link (after `rotate`), or JARVIS not restarted after `remote on`. The reason is in `jarvis.log`. |
 | Phone can't reach the link at all | JARVIS isn't running on the PC, or Serve is off: `jarvis.cmd remote status`. |
+| Phone: "too many attempts" | 10 wrong links/keys in 5 minutes; the right link still works. An old link? `jarvis.cmd remote status` shows the current one. |
+| Domain: Cloudflare login works, then "forbidden" | `jarvis.cmd public status`; the email must be in `public.allowed_emails`, and the tunnel must point at `127.0.0.1:7981`. The reason is in `jarvis.log`. |
+| Watch: "I'm busy" or no answer | A few requests are already waiting, or the PC is off/asleep. |
 | Anything else | Check `%USERPROFILE%\.jarvis\logs\jarvis.log` and run `.\jarvis.cmd selftest --audio`. |
 | "Model … is not installed" | `.\jarvis.cmd setup` |
 | Voice disabled at start | `.\jarvis.cmd doctor`. Usually missing voice models (run setup) or no microphone; pick one from `.\jarvis.cmd devices` and set `voice.input_device`. |

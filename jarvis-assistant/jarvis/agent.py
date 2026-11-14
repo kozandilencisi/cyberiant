@@ -67,7 +67,12 @@ _VERBS = re.compile(
     r"\b(open|launch|start|search|find|look up|research|create|make|write|save|send|summari[sz]e|"
     r"play|set|remind|move|copy|delete|check|compare|download|list|read|tell|close|add|turn|"
     r"take|email|note|put|show|get)\b", re.I)
-SPOKEN_CHANNELS = ("voice", "hud")   # replies to these are spoken and kept short
+SPOKEN_CHANNELS = ("voice", "hud")   # replies to these are spoken on the PC and kept short
+BRIEF_CHANNELS = SPOKEN_CHANNELS + ("watch",)   # kept short (the Watch speaks them itself)
+# A device key (Apple Watch shortcut) gets information only: no files, clipboard, screen,
+# apps, keys, shell or anything that would need an approval.
+WATCH_TOOLS = frozenset({"get_time", "get_weather", "web_search", "calculate", "recall",
+                         "list_reminders", "set_reminder", "list_todos", "add_todo", "system_status"})
 MAX_HISTORY = 200                     # in-memory turns kept (older ones live in memory.db)
 _TEXT_TOOL_CALL = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 
@@ -282,16 +287,23 @@ class Agent:
             self.cancel.clear()
             self.executor.ctx.turn.tainted = False
             self.executor.ctx.turn.images = []
+            # A device-key (Apple Watch) turn is sealed off: information tools only, no shared
+            # history in or out, nothing saved to memory, and no effect on your next turn.
+            isolated = channel == "watch"
+            self.executor.ctx.turn.allowed_tools = set(WATCH_TOOLS) if isolated else None
             # Taint and vouched-for URLs carry over one turn, so follow-ups such as
             # "open that link" work while echoed injected text stays untrusted.
             prev_tainted, prev_urls = self._last_tainted, self.executor.ctx.turn.known_urls
-            self.executor.ctx.turn.tainted = prev_tainted
-            self.executor.ctx.turn.known_urls = set(prev_urls) | {
-                u.rstrip("/").lower() for u in re.findall(r"https?://[^\s\"'<>]+", text)}
+            if isolated:
+                self.executor.ctx.turn.known_urls = set()
+            else:
+                self.executor.ctx.turn.tainted = prev_tainted
+                self.executor.ctx.turn.known_urls = set(prev_urls) | {
+                    u.rstrip("/").lower() for u in re.findall(r"https?://[^\s\"'<>]+", text)}
             self.bus.emit("user", text=text, channel=channel)
             self.bus.emit("state", state="thinking")
             start = time.perf_counter()
-            style = "voice" if channel in SPOKEN_CHANNELS else "text"
+            style = "voice" if channel in BRIEF_CHANNELS else "text"
 
             def stream(piece: str) -> None:
                 self.bus.emit("token", text=piece, channel=channel)
@@ -303,7 +315,7 @@ class Agent:
                 context = self._context_block(text, style)
                 mode = self.cfg.get("assistant.planner", "auto")
                 steps: list[str] = []
-                if mode == "always" or (mode == "auto" and needs_plan(text)):
+                if not isolated and (mode == "always" or (mode == "auto" and needs_plan(text))):
                     steps = self.make_plan(text)
                 if len(steps) >= 2:
                     answer = self._run_plan(text, steps, context, on_token=stream)
@@ -312,7 +324,7 @@ class Agent:
                     if images:
                         user_msg["images"] = images
                     messages = [{"role": "system", "content": self.system_prompt()},
-                                *self._history_messages(), user_msg]
+                                *([] if isolated else self._history_messages()), user_msg]
                     answer = self._loop(messages, on_token=stream)
             except OllamaError as exc:
                 log.warning("model unavailable: %s", exc)
@@ -325,9 +337,18 @@ class Agent:
                 stream(answer)
             finally:
                 self.busy.clear()
-                self._last_tainted = self.executor.ctx.turn.tainted
+                if isolated:
+                    self.executor.ctx.turn.allowed_tools = None
+                    self.executor.ctx.turn.tainted = prev_tainted
+                    self.executor.ctx.turn.known_urls = prev_urls
+                else:
+                    self._last_tainted = self.executor.ctx.turn.tainted
             if not answer and not self.cancel.is_set():
                 answer = "Done."
+            if isolated:
+                self.bus.emit("assistant", text=answer, seconds=time.perf_counter() - start, channel=channel)
+                self.bus.emit("state", state="idle")
+                return answer
             self.history += [{"role": "user", "content": text},
                              {"role": "assistant", "content": answer}]
             self.history = self.history[-MAX_HISTORY:]

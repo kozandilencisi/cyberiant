@@ -82,7 +82,7 @@ DEFAULTS: dict[str, Any] = {
             "~/AppData/Local/Google/Chrome/User Data",
             "~/AppData/Local/Microsoft/Edge/User Data",
             "~/AppData/Roaming/Mozilla/Firefox/Profiles",
-            "~/.jarvis/config.toml", "~/.jarvis/hud-token", "~/.docker", "~/.claude", "~/.local/share/opencode",
+            "~/.jarvis/config.toml", "~/.docker", "~/.claude", "~/.local/share/opencode",
             "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
         ],
         # Readable but never writable by the assistant (persistence / self-modification).
@@ -112,12 +112,25 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,          # the 3D interface; `jarvis run --no-hud` for terminal only
         "window": "app",          # app (chromeless Edge/Chrome window) | browser | none
         "remote": "off",          # off | tailscale  (private to your tailnet via Tailscale Serve)
-        "tailscale_users": [],    # e.g. ["you@gmail.com"]; empty = any user of your tailnet
+        "tailscale_users": [],    # e.g. ["you@gmail.com"]; empty = the PC owner's login; ["*"] = anyone
         "remote_port": 7443,      # HTTPS port on your tailnet (Funnel cannot use it)
+        "tailnet_port": 7980,     # local port Tailscale Serve forwards to (127.0.0.1 only)
         "remote_hosts": [],       # extra host names besides this PC's Tailscale name (rarely needed)
+        "proxy_check": "auto",    # check the program connecting is Tailscale/cloudflared (auto = on Windows)
+        "proxy_process": ["tailscaled"],
         "host": "127.0.0.1",
         "port": 7979,
         "open_browser": True,
+    },
+    "public": {                   # your own domain via Cloudflare Tunnel + Access (`jarvis public setup`)
+        "enabled": False,
+        "hostname": "",           # e.g. "example.com"
+        "port": 7981,             # local port the tunnel forwards to (127.0.0.1 only)
+        "cloudflare_team": "",    # <team>.cloudflareaccess.com
+        "cloudflare_aud": "",     # Access application's Audience (AUD) tag
+        "allowed_emails": [],
+        "service_tokens": [],     # Access service token Client IDs (Apple Watch shortcut)
+        "proxy_process": ["cloudflared"],
     },
     "mcp_servers": [],
 }

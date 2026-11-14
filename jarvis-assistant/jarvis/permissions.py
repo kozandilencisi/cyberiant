@@ -70,8 +70,10 @@ class AuditLog:
 class PathGuard:
     def __init__(self, allowed_roots: list[str], deny_paths: list[str],
                  deny_patterns: list[str], readonly_roots: list[Path] | None = None,
-                 known_folder=None):
+                 known_folder=None, private: tuple[Path, list[Path]] | None = None):
         self.known_folder = known_folder
+        self.private = (Path(private[0]).expanduser().resolve(),
+                        [Path(p).expanduser().resolve() for p in private[1]]) if private else None
         self.allowed = [self._expand(p) for p in allowed_roots]
         self.denied = [self._expand(p) for p in deny_paths]
         self.patterns = [p.lower() for p in deny_patterns]
@@ -102,6 +104,9 @@ class PathGuard:
         for d in self.denied:
             if _is_within(path, d):
                 raise PermissionError(f"{path} is a protected location")
+        if self.private and _is_within(path, self.private[0]) and \
+                not any(_is_within(path, ok) for ok in self.private[1]):
+            raise PermissionError(f"{path} is in JARVIS's private folder")
         for part in path.parts[-3:]:
             if any(fnmatch.fnmatch(part.lower(), pat) for pat in self.patterns):
                 raise PermissionError(f"{path.name} looks like a secret/credential file; access blocked")
