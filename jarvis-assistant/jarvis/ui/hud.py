@@ -1,8 +1,9 @@
 """Local server for the 3D interface at http://127.0.0.1:7979 (stdlib only).
 
-Security: binds to localhost only, every request must carry a random per-run
-token, and POSTs must come from the HUD's own origin, so other websites open in
+Security: binds to localhost only, every request must carry the interface token,
+and POSTs must come from the interface's own origin, so other websites open in
 your browser cannot send commands to JARVIS (CSRF / DNS-rebinding protection).
+Optional remote access goes through Tailscale Serve only (see remote.py).
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, urlparse
+
+from ..logs import log
 
 HTML_PATH = Path(__file__).with_name("hud.html")
 STATIC_DIR = Path(__file__).with_name("static")
@@ -30,7 +33,13 @@ class HudServer:
         self.submit = submit
         self.broker = broker
         self.on_ptt = on_ptt
-        self.token = secrets.token_urlsafe(18)
+        from . import remote
+        self.remote = remote.RemotePolicy(jv.cfg)
+        if self.remote.enabled:                 # pin to this computer's Tailscale name
+            self.remote = remote.RemotePolicy(jv.cfg, machine_host=remote.machine_dns_name())
+            log.info("remote access via Tailscale Serve enabled (host %s, users %s)",
+                     self.remote.machine_host or "*.ts.net", sorted(self.remote.users) or "any in tailnet")
+        self.token = remote.load_token(jv.cfg.home, persistent=self.remote.enabled)
         self.clients: list[queue.Queue] = []
         self.lock = threading.Lock()
         self._closing = threading.Event()
@@ -45,6 +54,13 @@ class HudServer:
     @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port}/?t={self.token}"
+
+    @property
+    def remote_url(self) -> str | None:
+        """The link for your other devices when remote access is on (terminal only, never logged)."""
+        if not (self.remote.enabled and self.remote.machine_host):
+            return None
+        return f"https://{self.remote.machine_host}:{int(self.jv.cfg.get('hud.remote_port', 7443))}/?t={self.token}"
 
     def _on_event(self, kind: str, data: dict) -> None:
         if kind not in _FORWARD:
@@ -81,12 +97,16 @@ class HudServer:
             def log_message(self, *args):
                 pass
 
+            who = "local"
+
             def _authorized(self) -> bool:
                 q = parse_qs(urlparse(self.path).query)
                 supplied = self.headers.get("X-Jarvis-Token") or (q.get("t") or [""])[0]
-                host = (self.headers.get("Host") or "").split(":")[0]
-                if host not in ("127.0.0.1", "localhost"):
-                    return False  # DNS rebinding
+                allowed, self.who = hud.remote.check(self.headers)
+                if not allowed:
+                    if self.who != "local":
+                        log.warning("interface request refused: %s", self.who)
+                    return False  # DNS rebinding / not via Tailscale Serve / unknown user
                 return secrets.compare_digest(supplied, hud.token)
 
             def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
@@ -152,8 +172,10 @@ class HudServer:
                 if not self._authorized():
                     return self._send(403, b'{"error":"forbidden"}')
                 origin = self.headers.get("Origin")
-                if origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
+                if origin and not hud.remote.origin_ok(origin, self.headers, self.who):
                     return self._send(403, b'{"error":"bad origin"}')
+                if self.who != "local":
+                    log.info("remote %s from %s", urlparse(self.path).path, self.who)
                 length = min(int(self.headers.get("Content-Length") or 0), 100_000)
                 try:
                     data = json.loads(self.rfile.read(length) or b"{}")

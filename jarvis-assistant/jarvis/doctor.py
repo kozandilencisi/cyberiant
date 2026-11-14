@@ -105,6 +105,9 @@ def inspect(cfg: Config) -> dict:
         "kokoro": (md / "kokoro" / "voices-v1.0.bin").exists(),
         "whisper": (md / "whisper" / cfg.get("voice.stt_model", "small.en") / "model.bin").exists(),
     }
+    from .ui import remote
+    report["remote"] = {"mode": cfg.get("hud.remote", "off"), "tailscale": remote.tailscale_exe(),
+                        "users": cfg.get("hud.tailscale_users", [])}
     vram = report["gpus"][0]["vram_total_mb"] if report["gpus"] else None
     model, why = recommend_model(vram, report["system"]["ram_gb"])
     report["recommendation"] = {"model": model, "reason": why, "configured": cfg.get("llm.model")}
@@ -145,6 +148,10 @@ def render(report: dict) -> str:
                  else f"Audio     {bad} {a['error']}")
     v = report["voice_models"]
     lines.append("Voice     " + "  ".join(f"{k} {ok if present else bad}" for k, present in v.items()))
+    rm = report.get("remote", {})
+    who = (f"; users: {', '.join(rm.get('users') or []) or 'anyone in your tailnet'}"
+           if rm.get("mode") == "tailscale" else "")
+    lines.append(f"Remote    {rm.get('mode', 'off')} (Tailscale {'found' if rm.get('tailscale') else 'not installed'}{who})")
     r = report["recommendation"]
     lines.append(f"Model     recommended {r['model']} ({r['reason']}); configured {r['configured']}")
     return "\n".join(lines)

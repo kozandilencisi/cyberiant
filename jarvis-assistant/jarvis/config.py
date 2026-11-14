@@ -82,7 +82,7 @@ DEFAULTS: dict[str, Any] = {
             "~/AppData/Local/Google/Chrome/User Data",
             "~/AppData/Local/Microsoft/Edge/User Data",
             "~/AppData/Roaming/Mozilla/Firefox/Profiles",
-            "~/.jarvis/config.toml", "~/.docker", "~/.claude", "~/.local/share/opencode",
+            "~/.jarvis/config.toml", "~/.jarvis/hud-token", "~/.docker", "~/.claude", "~/.local/share/opencode",
             "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
         ],
         # Readable but never writable by the assistant (persistence / self-modification).
@@ -111,6 +111,10 @@ DEFAULTS: dict[str, Any] = {
     "hud": {
         "enabled": True,          # the 3D interface; `jarvis run --no-hud` for terminal only
         "window": "app",          # app (chromeless Edge/Chrome window) | browser | none
+        "remote": "off",          # off | tailscale  (private to your tailnet via Tailscale Serve)
+        "tailscale_users": [],    # e.g. ["you@gmail.com"]; empty = any user of your tailnet
+        "remote_port": 7443,      # HTTPS port on your tailnet (Funnel cannot use it)
+        "remote_hosts": [],       # extra host names besides this PC's Tailscale name (rarely needed)
         "host": "127.0.0.1",
         "port": 7979,
         "open_browser": True,
@@ -262,6 +266,10 @@ allowed_roots = ["~"]        # folders JARVIS may read/write
 
 # [permissions.tools]
 # run_command = "ask"        # allow | ask | deny, per tool
+
+# Use the interface from your phone, private to your tailnet: run `jarvis.cmd remote on`.
+# It adds a [hud] section below; to allow only your own Tailscale login, add to it:
+#   tailscale_users = ["you@example.com"]
 
 # External MCP servers become extra tools (risk defaults to "medium" = ask):
 # [[mcp_servers]]

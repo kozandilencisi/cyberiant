@@ -90,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("text", nargs="+")
     a.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     sub.add_parser("devices", help="list audio devices")
+    r = sub.add_parser("remote", help="use the interface from your phone via Tailscale (private)")
+    r.add_argument("action", choices=["on", "off", "status", "rotate"])
     args = parser.parse_args(argv)
     cmd = args.cmd or "run"
 
@@ -104,6 +106,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "selftest":
         from . import selftest
         return selftest.main(_cfg(args), audio=args.audio, everything=args.all)
+    if cmd == "remote":
+        from .ui import remote
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        return remote.cli(cfg, args.action)
     if cmd == "devices":
         from .voice.audio import list_devices
         print(list_devices())

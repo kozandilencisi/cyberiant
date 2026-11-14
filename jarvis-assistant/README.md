@@ -50,6 +50,7 @@ optional, since CPU transcription is fine).
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
+| Use the interface from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 
 **The interface.** JARVIS opens a chromeless window (Edge "app" mode, already on
 Windows 11, with its own empty profile) showing a Three.js holographic core. The core
@@ -109,6 +110,45 @@ isn't running, JARVIS starts it. Errors and start-up details go to
 | Delegation | OpenCode for coding tasks, Hermes Agent for long or skill-based jobs | high |
 | Extensibility | Python plugins (`%USERPROFILE%\.jarvis\plugins`), external MCP servers as tools, JARVIS itself as an MCP server | configurable |
 
+## Use it from your phone or laptop (Tailscale)
+
+JARVIS can be reached from your other devices through [Tailscale](https://tailscale.com),
+**privately**: only devices signed in to your own tailnet can open it. It is never put on
+the public internet.
+
+1. Install Tailscale on the PC and on your phone/laptop, and sign in to the same account
+   on both (https://tailscale.com/download).
+2. On the PC, in the JARVIS folder:
+
+   ```bat
+   jarvis.cmd remote on
+   ```
+
+   The first time, Tailscale may print a link to enable *Serve* and *HTTPS certificates*
+   for your tailnet: open it, approve, and the command continues. It then prints your link:
+   `https://<your-pc>.<tailnet>.ts.net:7443/?t=<token>`.
+3. Start JARVIS as usual (`jarvis.cmd`), open that link on your phone and bookmark it.
+
+From the phone you get the same interface: type commands, approve or deny actions, press
+Stop, and watch replies live. Voice stays on the PC (its microphone and speakers), so
+JARVIS speaks its replies out loud there.
+
+* Only you: add your Tailscale login under `[hud]` in `config.toml`:
+  `tailscale_users = ["you@example.com"]`. Otherwise anyone in your tailnet who has the
+  link can use it.
+* The link works like a password. `jarvis.cmd remote rotate` makes a new one (restart
+  JARVIS afterwards); `jarvis.cmd remote off` turns remote access off completely.
+* `jarvis.cmd remote status` shows what Tailscale is serving and your link.
+
+How it is protected: JARVIS still listens on 127.0.0.1 only, and Tailscale Serve relays
+your tailnet to it over HTTPS. Every remote request must carry the identity Tailscale
+attaches to a signed-in person's device (Tailscale removes forged copies), the Host must
+be this PC's own Tailscale name, POSTs must come from that origin, and the token is
+required. Requests through **Funnel** (Tailscale's public-internet feature) carry no
+identity and are refused, and port 7443 is not one Funnel can publish anyway. Requests
+from tagged devices (servers, not people) are refused too. Every remote command is
+logged with the Tailscale login that sent it.
+
 ## Security model
 
 * **Risk levels.** Every tool is safe, low, medium or high, and some arguments raise
@@ -139,7 +179,8 @@ isn't running, JARVIS starts it. Errors and start-up details go to
 * **Network.** The web tools refuse private and loopback addresses (SSRF guard), so a
   malicious page can't make JARVIS call your router or the Ollama API. The HUD listens
   on 127.0.0.1 only and needs a random per-run token; foreign origins and host headers
-  are rejected (CSRF and DNS-rebinding protection).
+  are rejected (CSRF and DNS-rebinding protection). Remote access is off by default;
+  when on, it is tailnet-only via Tailscale Serve (see above).
 * **Delegation.** OpenCode receives the task in an attached file (never on a command
   line), and text with cmd.exe metacharacters is refused if Hermes/OpenCode is a `.cmd`
   launcher. Approval prompts show the full task.
@@ -154,8 +195,12 @@ isn't running, JARVIS starts it. Errors and start-up details go to
   hashes; Whisper downloads are pinned to fixed Hugging Face revisions.
 * **Known limits.** The SSRF check resolves the hostname before connecting, so a
   DNS-rebinding race is theoretically possible. The HUD token travels in the URL
-  because browsers' EventSource can't send headers; it is per-run, localhost-only,
-  and never sent as a referrer. Plugins you install are trusted code.
+  because browsers' EventSource can't send headers; it is never sent as a referrer.
+  It is per-run, except with remote access on, where it is kept in
+  `%USERPROFILE%\.jarvis\hud-token` so a bookmark survives restarts (the model can't
+  read that file). Anyone with an unlocked device in your tailnet and the link can
+  control JARVIS, so use `tailscale_users` and `remote rotate` if a device is lost.
+  Plugins you install are trusted code.
 
 Config lives in `%USERPROFILE%\.jarvis\config.toml` (template written by setup; all
 keys are in `jarvis/config.py`). Examples:
@@ -247,6 +292,9 @@ reports PASS/FAIL for each item and writes `%USERPROFILE%\.jarvis\selftest.txt`.
 | "JARVIS is already running" | Another JARVIS window is open; close it (or end `python.exe` in Task Manager). |
 | "Configuration problem: … syntax error" | Fix the line it names in `%USERPROFILE%\.jarvis\config.toml`, or delete the file to use the defaults. |
 | Interface window closed by accident | Type `/ui` in the terminal. |
+| `remote on`: "Tailscale is not installed" / "not connected" | Install Tailscale from tailscale.com/download, open it and sign in, then rerun. |
+| Phone shows "forbidden" | Phone not signed in to the same tailnet, login not in `tailscale_users`, an old link (after `rotate`), or JARVIS not restarted after `remote on`. The reason is in `jarvis.log`. |
+| Phone can't reach the link at all | JARVIS isn't running on the PC, or Serve is off: `jarvis.cmd remote status`. |
 | Anything else | Check `%USERPROFILE%\.jarvis\logs\jarvis.log` and run `.\jarvis.cmd selftest --audio`. |
 | "Model … is not installed" | `.\jarvis.cmd setup` |
 | Voice disabled at start | `.\jarvis.cmd doctor`. Usually missing voice models (run setup) or no microphone; pick one from `.\jarvis.cmd devices` and set `voice.input_device`. |

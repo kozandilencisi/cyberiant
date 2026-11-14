@@ -143,6 +143,8 @@ class Console:
             if jv.memory:
                 print(f"  memory: {jv.memory.stats()}")
             print(f"  voice: {'on' if self.voice else 'off'}  HUD: {self.hud.url if self.hud else 'off'}")
+            if self.hud and self.hud.remote_url:
+                print(f"  remote (Tailscale, private): {self.hud.remote_url}")
         elif cmd == "/ui":
             if self.hud is None:
                 print("The interface is off (started with --no-hud).")
@@ -171,6 +173,8 @@ class Console:
                                      on_ptt=lambda: self.voice.ptt.set() if self.voice else None)
                 self.hud.start()
                 self.log(f"[ui] 3D interface: {self.hud.url}")
+                if self.hud.remote_url:
+                    self.log(f"[ui] from your phone (Tailscale, private): {self.hud.remote_url}")
                 mode = jv.cfg.get("hud.window", "app")
                 if mode == "app":
                     from .window import open_window
