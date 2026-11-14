@@ -133,9 +133,11 @@ From the phone you get the same interface: type commands, approve or deny action
 Stop, and watch replies live. Voice stays on the PC (its microphone and speakers), so
 JARVIS speaks its replies out loud there.
 
-* Only you: add your Tailscale login under `[hud]` in `config.toml`:
-  `tailscale_users = ["you@example.com"]`. Otherwise anyone in your tailnet who has the
-  link can use it.
+* It works anywhere (home Wi-Fi, mobile data, abroad) while Tailscale is switched on in
+  the phone. No public address or port forwarding is needed.
+* Only you: `remote on` writes your own Tailscale login into `config.toml` as
+  `tailscale_users = ["you@example.com"]`. Add other logins there to let them in, or set
+  `tailscale_users = []` to allow anyone in your tailnet.
 * The link works like a password. `jarvis.cmd remote rotate` makes a new one (restart
   JARVIS afterwards); `jarvis.cmd remote off` turns remote access off completely.
 * `jarvis.cmd remote status` shows what Tailscale is serving and your link.

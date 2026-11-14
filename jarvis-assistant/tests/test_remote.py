@@ -144,7 +144,8 @@ def fake_ts(tmp_path, monkeypatch):
 import json, os, sys
 open({str(log)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1:3] == ["status", "--json"]:
-    print(json.dumps({{"Self": {{"DNSName": os.environ.get("FAKE_DNS", "")}}}}))
+    print(json.dumps({{"Self": {{"DNSName": os.environ.get("FAKE_DNS", ""), "UserID": 4242}},
+                      "User": {{"4242": {{"ID": 4242, "LoginName": "Me@Example.com"}}}}}}))
 elif sys.argv[1] == "serve" and "status" in sys.argv:
     print("https://{TS_HOST}:7443 (tailnet only)\\n|-- / proxy http://127.0.0.1:7979")
 elif sys.argv[1] == "serve":
@@ -180,6 +181,10 @@ def test_cli_on_status_rotate_off(tmp_path, jhome, fake_ts, capsys):
     assert "serve --bg --https=7443 http://127.0.0.1:7979" in fake_ts.read_text()
     assert "funnel" not in fake_ts.read_text()
     assert Config.load(cfg.path).get("hud.remote") == "tailscale"
+    assert Config.load(cfg.path).get("hud.tailscale_users") == [ME]       # only you, by default
+    assert remote.cli(Config.load(cfg.path), "on") == 0                   # running it again is fine
+    assert cfg.path.read_text().count("tailscale_users") == 1
+    capsys.readouterr()
 
     cfg = Config.load(cfg.path)
     assert remote.cli(cfg, "status") == 0
@@ -390,3 +395,19 @@ def test_interface_works_from_a_phone_through_serve(remote_hud, tmp_path, monkey
         p.stop()
         proxy.stop()
         funnel.stop()
+
+
+def test_existing_user_list_is_kept(tmp_path, jhome, fake_ts):
+    cfg = _home_cfg(tmp_path)
+    cfg.path.write_text('[hud]\ntailscale_users = [\n  "friend@example.com",\n]\n')
+    assert remote.cli(Config.load(cfg.path), "on") == 0
+    assert Config.load(cfg.path).get("hud.tailscale_users") == ["friend@example.com"]
+    cfg.path.write_text('[hud]\ntailscale_users = []\n')               # explicitly anyone
+    assert remote.cli(Config.load(cfg.path), "on") == 0
+    assert Config.load(cfg.path).get("hud.tailscale_users") == []
+
+
+def test_set_hud_option_quotes_values(tmp_path):
+    path = tmp_path / "config.toml"
+    remote.set_hud_option(path, "tailscale_users", ['o\'brien"x@example.com'])
+    assert Config.load(path).get("hud.tailscale_users") == ['o\'brien"x@example.com']

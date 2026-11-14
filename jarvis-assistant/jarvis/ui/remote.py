@@ -133,14 +133,23 @@ def _need_exe() -> str:
     return exe
 
 
-def machine_dns_name() -> str | None:
-    """This computer's name in the tailnet, e.g. my-pc.tail1234.ts.net (None if unknown)."""
+def tailnet_identity() -> tuple[str | None, str | None]:
+    """(this computer's tailnet name, the Tailscale login it is signed in with)."""
     try:
         proc = plat.run_hidden([_need_exe(), "status", "--json"], timeout=15)
         data = json.loads(proc.stdout or "{}")
-        return _hostname((data.get("Self") or {}).get("DNSName", "")) or None
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, AttributeError):
-        return None
+        me = data.get("Self") or {}
+        dns = _hostname(me.get("DNSName", "")) or None
+        user = (data.get("User") or {}).get(str(me.get("UserID")), {})
+        login = str(user.get("LoginName") or "").strip().lower() or None
+        return dns, login
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, AttributeError, TypeError):
+        return None, None
+
+
+def machine_dns_name() -> str | None:
+    """This computer's name in the tailnet, e.g. my-pc.tail1234.ts.net (None if unknown)."""
+    return tailnet_identity()[0]
 
 
 def serve_on(remote_port: int, local_port: int) -> int:
@@ -163,19 +172,33 @@ def serve_status() -> str:
     return (proc.stdout or proc.stderr or "").strip()
 
 
-def set_remote_mode(config_path: Path, mode: str) -> None:
-    """Set ``remote = "<mode>"`` under ``[hud]`` in config.toml, keeping everything else."""
-    assert mode in ("off", "tailscale")
-    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
-    line = f'remote = "{mode}"'
+def _hud_section(text: str) -> tuple[int, int] | None:
     section = re.search(r"(?m)^\[hud\][ \t]*(#.*)?$", text)
-    if section:
-        start = section.end()
-        nxt = re.search(r"(?m)^[ \t]*\[", text[start:])
-        end = start + (nxt.start() if nxt else len(text) - start)
+    if not section:
+        return None
+    start = section.end()
+    nxt = re.search(r"(?m)^[ \t]*\[", text[start:])
+    return start, start + (nxt.start() if nxt else len(text) - start)
+
+
+def hud_has_key(config_path: Path, key: str) -> bool:
+    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+    span = _hud_section(text)
+    return bool(span and re.search(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=", text[span[0]:span[1]]))
+
+
+def set_hud_option(config_path: Path, key: str, value) -> None:
+    """Set one single-line ``key = value`` under ``[hud]`` in config.toml, keeping the rest."""
+    assert re.fullmatch(r"[a-z_]+", key) and isinstance(value, (str, list))
+    line = f"{key} = {json.dumps(value, ensure_ascii=False)}"   # JSON strings/lists are valid TOML
+    text = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+    span = _hud_section(text)
+    pattern = rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=.*$"
+    if span:
+        start, end = span
         body = text[start:end]
-        if re.search(r"(?m)^[ \t]*remote[ \t]*=.*$", body):
-            body = re.sub(r"(?m)^[ \t]*remote[ \t]*=.*$", line, body, count=1)
+        if re.search(pattern, body):
+            body = re.sub(pattern, lambda _m: line, body, count=1)
         else:
             body = "\n" + line + body
         text = text[:start] + body + text[end:]
@@ -183,6 +206,12 @@ def set_remote_mode(config_path: Path, mode: str) -> None:
         text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + f"[hud]\n{line}\n"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(text, encoding="utf-8")
+
+
+def set_remote_mode(config_path: Path, mode: str) -> None:
+    """Set ``remote = "<mode>"`` under ``[hud]`` in config.toml, keeping everything else."""
+    assert mode in ("off", "tailscale")
+    set_hud_option(config_path, "remote", mode)
 
 
 # ----------------------------------------------------------------- `jarvis remote`
@@ -222,7 +251,7 @@ def cli(cfg, action: str) -> int:
             return 0
         if action == "on":
             _need_exe()
-            dns = machine_dns_name()
+            dns, login = tailnet_identity()
             if not dns:
                 print("Tailscale is installed but not connected. Open Tailscale, sign in, then run this again.")
                 return 1
@@ -233,11 +262,17 @@ def cli(cfg, action: str) -> int:
                 print("\nTailscale Serve did not start (see the message above). Nothing was changed.")
                 return 1
             set_remote_mode(config_path, "tailscale")
+            users = list(cfg.get("hud.tailscale_users", []))
+            if not users and login and not hud_has_key(config_path, "tailscale_users"):
+                set_hud_option(config_path, "tailscale_users", [login])   # only you, by default
+                users = [login]
             token = load_token(cfg.home, persistent=True)
             print("\nRemote access is ON, private to your tailnet (never public).")
             show_url(dns, token)
+            print("  Works anywhere (home Wi-Fi, mobile data, abroad) while Tailscale is on in that device.")
+            print(f"  Allowed Tailscale accounts: {', '.join(users) if users else 'anyone in your tailnet'}"
+                  f"  (tailscale_users in {config_path})")
             print("  Start or restart JARVIS on this PC (jarvis.cmd) for it to take effect.")
-            print("  Only you? Add to config.toml under [hud]:  tailscale_users = [\"your-login@example.com\"]")
             return 0
     except RuntimeError as exc:
         print(exc)
