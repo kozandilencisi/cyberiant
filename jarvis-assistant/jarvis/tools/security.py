@@ -22,7 +22,12 @@ from .registry import Risk, tool
 _STATE: dict = {}
 
 
+def _activate(ctx) -> None:
+    ctx.security_mode = True          # once you use a security tool, keep the toolkit available
+
+
 def _store(ctx: ToolContext) -> FindingStore:
+    _activate(ctx)
     if "store" not in _STATE:
         ctx.cfg.ensure_dirs()
         _STATE["store"] = FindingStore(ctx.cfg.security_db)
@@ -30,12 +35,14 @@ def _store(ctx: ToolContext) -> FindingStore:
 
 
 def _intel(ctx: ToolContext) -> Intel:
+    _activate(ctx)
     if "intel" not in _STATE:
         _STATE["intel"] = Intel(ctx.cfg.home / "intel-cache")
     return _STATE["intel"]
 
 
 def _scope(ctx: ToolContext) -> Scope:
+    _activate(ctx)
     return Scope(ctx.cfg.scope_path)
 
 
@@ -268,6 +275,7 @@ def scan_network(ctx: ToolContext, host: str, ports: str = "") -> dict:
 
 # --------------------------------------------------------------- threat intelligence
 def _threat(ctx: ToolContext):
+    _activate(ctx)
     if "threat" not in _STATE:
         ctx.cfg.ensure_dirs()
         from ..security.threatintel import ThreatIntel
@@ -353,6 +361,7 @@ def remove_threat_feed(ctx: ToolContext, name_or_url: str) -> str:
 
 # --------------------------------------------------------------- knowledge base / learning
 def _kb(ctx: ToolContext):
+    _activate(ctx)
     if "kb" not in _STATE:
         ctx.cfg.ensure_dirs()
         from ..security.knowledge import KnowledgeBase

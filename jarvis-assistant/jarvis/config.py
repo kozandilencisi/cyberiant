@@ -132,6 +132,12 @@ DEFAULTS: dict[str, Any] = {
         "service_tokens": [],     # Access service token Client IDs (Apple Watch shortcut)
         "proxy_process": ["cloudflared"],
     },
+    "security": {
+        # The security/learning toolset is large; exposing it all to a small local model
+        # hurts its tool-calling. "auto" shows it only when you do security work (detected
+        # from your request, latched for the session); "always" always; "off" never.
+        "tools": "auto",
+    },
     "mcp_servers": [],
 }
 

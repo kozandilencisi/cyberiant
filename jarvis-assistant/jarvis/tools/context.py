@@ -43,6 +43,7 @@ class ToolContext:
     turn: TurnState = field(default_factory=TurnState)
     say: Callable[[str], None] | None = None   # speak/print a side message
     run_steps: Callable[[str, list[str]], str] | None = None  # run a list of instructions (routines)
+    security_mode: bool = False   # expose the (large) security toolset only when doing security work
 
     @property
     def model(self) -> str:
@@ -67,6 +68,20 @@ class ToolContext:
         return res.content.strip()
 
 
+# A few security tools stay visible so the model can start security work; the rest appear
+# once security mode latches on (keeps the base tool list small for weak local models).
+SECURITY_ENTRY = {"scan_code", "scan_web", "security_scope", "ask_security"}
+_SECURITY_INTENT = __import__("re").compile(
+    r"(?i)(security|vulnerab|cve-?\d|exploit|pentest|penetration test|owasp|mitre|att&ck|"
+    r"malware|ransomware|phish|threat intel|attack surface|\bnmap\b|nuclei|port scan|kerbero|"
+    r"sql ?injection|\bxss\b|\bssrf\b|\bidor\b|hardening|\bharden\b|audit the|"
+    r"scan (my|the|this|for)|knowledge base|learn now|teach jarvis|ask security)")
+
+
+def looks_security(text: str) -> bool:
+    return bool(_SECURITY_INTENT.search(text or ""))
+
+
 @dataclass
 class ToolOutcome:
     name: str
@@ -87,6 +102,12 @@ class ToolExecutor:
 
     def denied_tools(self) -> set[str]:
         denied = {n for n, v in self.policy.overrides.items() if v == "deny"}
+        mode = str(self.ctx.cfg.get("security.tools", "auto")).lower()
+        if mode == "off":                     # never expose security tools
+            denied |= {n for n, t in self.registry.tools.items() if t.group == "security"}
+        elif mode != "always" and not self.ctx.security_mode:   # show only entry tools until active
+            denied |= {n for n, t in self.registry.tools.items()
+                       if t.group == "security" and n not in SECURITY_ENTRY}
         allowed = self.ctx.turn.allowed_tools
         if allowed is not None:
             denied |= {n for n in self.registry.tools if n not in allowed}

@@ -300,6 +300,9 @@ class Agent:
                 self.executor.ctx.turn.tainted = prev_tainted
                 self.executor.ctx.turn.known_urls = set(prev_urls) | {
                     u.rstrip("/").lower() for u in re.findall(r"https?://[^\s\"'<>]+", text)}
+            from .tools.context import looks_security
+            if not isolated and looks_security(text):
+                self.executor.ctx.security_mode = True   # latched for the session
             self.bus.emit("user", text=text, channel=channel)
             self.bus.emit("state", state="thinking")
             start = time.perf_counter()

@@ -538,3 +538,48 @@ def test_nmap_port_spec_validated():
         assert not netscan._PORTS_RE.match(bad)
     with pytest.raises(ValueError):
         netscan.run_nmap("x.com", "x.com", ports="80; evil")   # rejected before any exec
+
+
+# ---------------------------------------------------------------- progressive disclosure
+def test_security_tools_hidden_until_needed(tmp_path, monkeypatch):
+    """The large security toolset is hidden from the model until you do security work, so it
+    doesn't dilute tool-calling on a small local model."""
+    monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))
+    from jarvis.app import build
+    from jarvis.config import Config
+    from jarvis.tools.context import SECURITY_ENTRY, looks_security
+    jv = build(Config({"memory": {"enabled": False}}, home=tmp_path / "jhome"),
+               with_mcp=False, log=lambda *_: None)
+    ex, reg = jv.executor, jv.registry
+    sec = {n for n, t in reg.tools.items() if t.group == "security"}
+    assert len(sec) > 20                                   # it is a big toolset
+    vis = lambda: {t.name for t in reg.enabled(ex.denied_tools())}
+    # default (auto), no security intent: only the entry tools are exposed
+    ex.ctx.security_mode = False
+    assert vis() & sec == SECURITY_ENTRY
+    # once security mode latches (intent or a security tool ran), the full set appears
+    ex.ctx.security_mode = True
+    assert sec <= vis()
+    # off hides everything; always shows everything
+    ex.ctx.security_mode = False
+    jv.cfg.set("security.tools", "off")
+    assert not (vis() & sec)
+    jv.cfg.set("security.tools", "always")
+    assert sec <= vis()
+    # intent detection
+    assert looks_security("scan my app for vulnerabilities") and looks_security("look up CVE-2021-44228")
+    assert not looks_security("play some music and set a timer")
+
+
+def test_security_intent_latches_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))
+    from jarvis.app import build
+    from jarvis.config import Config
+    jv = build(Config({"memory": {"enabled": False}}, home=tmp_path / "jhome"),
+               with_mcp=False, log=lambda *_: None)
+    jv.agent.llm = type("L", (), {"chat": lambda *a, **k: type("R", (), {"content": "ok"})(),
+                                  "show": lambda *a, **k: {"capabilities": ["tools"]},
+                                  "embed": lambda *a, **k: []})()
+    assert jv.executor.ctx.security_mode is False
+    jv.agent.ask("can you scan my project for vulnerabilities?")
+    assert jv.executor.ctx.security_mode is True           # latched by the request

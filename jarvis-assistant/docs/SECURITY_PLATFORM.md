@@ -177,6 +177,15 @@ What you can say:
 To keep it fresh automatically, ask JARVIS to refresh it on a schedule (e.g. a routine or a
 recurring reminder every few hours); nothing refreshes on its own until you set that up.
 
+## The security toolkit appears when you need it
+
+The platform adds ~28 tools. Exposing all of them to a small local model every turn hurts
+its tool-calling, so by default (`[security] tools = "auto"`) JARVIS shows the full toolkit
+only once you start security work — detected from your request ("scan…", "any CVEs…",
+"harden…") and then kept available for the rest of the session. A few entry tools
+(`scan_code`, `scan_web`, `security_scope`, `ask_security`) are always available to start.
+Set `tools = "always"` to always expose them, or `"off"` to hide them entirely.
+
 ## Scope and limits
 
 - Code/dependency analysis is read-only. Network scanning is scope-gated; active
