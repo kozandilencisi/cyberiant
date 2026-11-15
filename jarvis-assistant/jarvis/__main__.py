@@ -107,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     pw = sub.add_parser("power", help="how much runs without asking (safe | careful | balanced)")
     pw.add_argument("mode", nargs="?", choices=["show", "safe", "careful", "balanced"],
                     default="show", help="default: show the current mode")
+    kn = sub.add_parser("knowledge", help="the cybersecurity knowledge base (RAG)")
+    kn.add_argument("action", nargs="?", choices=["seed", "stats"], default="stats",
+                    help="seed = load the bundled curated references; stats = show size")
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
     hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
     hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
@@ -166,6 +169,32 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         cfg.ensure_dirs()
         print(apply_power_mode(cfg, args.mode))
+        return 0
+    if cmd == "knowledge":
+        from .app import INSTALL_DIR
+        from .llm import Ollama
+        from .security.knowledge import KnowledgeBase
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        kb = KnowledgeBase(cfg.knowledge_db, llm=Ollama(cfg.get("llm.host")),
+                           embed_model=cfg.get("llm.embed_model", "nomic-embed-text"),
+                           embed_on_cpu=bool(cfg.get("llm.embed_on_cpu", True)))
+        if args.action == "seed":
+            from .security.seed import seed_knowledge
+            res = seed_knowledge(kb, INSTALL_DIR, progress=lambda s: print(s))
+            print(f"\nSeeded: {res['curated_added']} curated + {res['references_added']} reference "
+                  f"passages ({res['skipped']} already present). "
+                  f"Knowledge base now holds {res['knowledge_chunks']} passages "
+                  f"({res['verified']} verified).")
+            print("Embeddings fill in when Ollama is reachable; keyword search works now. "
+                  "Ask things with: jarvis ask \"ask security how do I prevent SSRF?\"")
+        else:
+            st = kb.stats()
+            print(f"Knowledge base: {st['chunks']} passages, {st['verified']} verified, "
+                  f"{st['embedded']} embedded.\nBy area: {st.get('by_domain', {})}\n"
+                  f"By type: {st.get('by_type', {})}")
+            if st["chunks"] == 0:
+                print("Empty — run: jarvis knowledge seed")
         return 0
     if cmd == "hermes" and args.action == "list":
         from .hermes.orchestrator import Hermes

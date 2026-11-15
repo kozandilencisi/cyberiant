@@ -111,6 +111,8 @@ class Doc:
     cves: list[str] | None = None
     domain: str = ""            # specialization area, e.g. "web", "ad", "malware"
     added: float = 0.0
+    verified: bool | None = None  # None = decide by corroboration; True only for the bundled,
+    #                               version-controlled curated pack (never a scrape/feed/user doc)
 
 
 _SCHEMA = """
@@ -183,6 +185,9 @@ class KnowledgeBase:
             # Corroboration: this CVE already covered by another trusted source => verified.
             if cves and TRUST.get(doc.trust, 0) >= 2:
                 verified = 1 if self._corroborated(cves, doc.source) else 0
+            # Curated, version-controlled pack may assert verified explicitly (reviewed, not scraped).
+            if doc.verified is not None:
+                verified = 1 if doc.verified else 0
             with self._lock:
                 try:
                     self.conn.execute(

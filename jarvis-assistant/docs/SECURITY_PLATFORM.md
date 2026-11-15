@@ -124,11 +124,21 @@ if installed.
 JARVIS keeps a searchable **cybersecurity knowledge base** and gets better over time by
 retrieval, not by guessing. New knowledge is usable immediately (no retraining).
 
+- **Seed it first (one command):** `jarvis knowledge seed` (or say "seed security knowledge",
+  or just "learn now" the first time) loads a **bundled, curated knowledge pack** — concise,
+  factual, defensive notes grounded in public standards (OWASP Top 10 2021, CWE, MITRE
+  ATT&CK, NIST) covering the web vuln classes, auth/sessions/crypto, network hardening,
+  static malware triage, STRIDE and incident response — plus the repo's security skill
+  references (burp-suite, bug-bounty methodology, threat-modelling). The curated pack ships
+  with JARVIS and is version-controlled, so it is trusted and marked **verified**; it is the
+  one source eligible for the fine-tuning dataset. This makes `ask_security` useful out of
+  the box, and the HERMES agents draw on it too.
 - **Embeddings** come from Ollama's `nomic-embed-text` on the CPU (VRAM stays free for the
   chat model); storage is SQLite with in-process cosine search — no vector-DB server, no
-  telemetry, nothing extra to install.
-- **Ingests (text only, never executes):** threat-intel items, NVD CVE detail, local docs
-  (`ingest the folder …`), and your own confirmed findings and corrections.
+  telemetry, nothing extra to install. (Keyword search works before embeddings finish, so
+  seeding is useful even while Ollama warms up.)
+- **Ingests (text only, never executes):** the curated pack, threat-intel items, NVD CVE
+  detail, local docs (`ingest the folder …`), and your own confirmed findings and corrections.
 - **Quality control:** dedup by hash + near-duplicate cosine; trust levels (official /
   trusted / community / unverified); a fact corroborated by two trusted sources is marked
   **verified**; retrieval can require a minimum trust.

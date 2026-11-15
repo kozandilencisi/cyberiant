@@ -26,10 +26,15 @@ for when you want the base model itself to "know" your verified material.
 
 ### 1. Build verified knowledge (on your PC)
 ```
+"seed security knowledge"        # the bundled curated pack (verified; trains well)
 "learn now"                      # pull + index threat intel and CVEs
-"ingest the folder .claude/skills into the knowledge base"   # your references, docs
 "teach jarvis: <a fact or correction>"
 ```
+The **curated pack** that `seed security knowledge` loads is the main verified source for
+training: it ships with JARVIS, is version-controlled and reviewed, and is marked `verified`,
+so `prepare training data` has material even before you have corroborated CVEs. Threat-intel
+and the repo skill references improve *retrieval* (RAG) but stay `trusted`/`community`, so they
+do **not** enter the training set unless you explicitly opt out of `verified_only`.
 `knowledge_dashboard` shows how much is indexed and verified.
 
 ### 2. Prepare and review the dataset (on your PC)
