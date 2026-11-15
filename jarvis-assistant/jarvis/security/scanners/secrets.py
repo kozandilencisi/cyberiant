@@ -68,6 +68,8 @@ def _looks_placeholder(value: str) -> bool:
 
 def scan_file(path: Path, target: str) -> list[Finding]:
     try:
+        if path.is_symlink():                       # never follow a link out of the scanned tree
+            return []
         if path.stat().st_size > _MAX_BYTES or path.suffix.lower() in _SKIP_EXT:
             return []
         if any(str(path).endswith(e) for e in _SKIP_EXT):

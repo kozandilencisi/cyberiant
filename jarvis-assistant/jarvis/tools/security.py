@@ -77,7 +77,7 @@ def revoke_scan_target(ctx: ToolContext, target: str) -> str:
 # --------------------------------------------------------------- scanning
 @tool("Scan an authorized folder for code vulnerabilities, hardcoded secrets and "
       "vulnerable dependencies, then triage and store the findings. Read-only analysis.",
-      risk=Risk.MEDIUM, group="security", params={
+      risk=Risk.MEDIUM, taints=True, group="security", params={
           "folder": "the folder to scan (must already be in the authorized scope)",
           "triage": "let the AI review findings and flag false positives (default true)"},
       describe=lambda a: f"Security scan of {a.get('folder')}")
@@ -104,7 +104,7 @@ def scan_code(ctx: ToolContext, folder: str, triage: bool = True) -> dict:
 
 
 @tool("List stored security findings, most serious first. Optionally filter by severity "
-      "(critical/high/medium/low) or by target.", risk=Risk.SAFE, group="security", params={
+      "(critical/high/medium/low) or by target.", risk=Risk.SAFE, taints=True, group="security", params={
           "min_severity": "lowest severity to show: info|low|medium|high|critical (default low)",
           "target": "optional: only findings for this authorized target",
           "limit": "max findings (default 30)"})
@@ -124,7 +124,7 @@ def list_findings(ctx: ToolContext, min_severity: str = "low", target: str = "",
 
 
 @tool("Explain one security finding in depth: what it is, why it matters, how to fix it.",
-      risk=Risk.SAFE, group="security", params={"finding_id": "the finding id from list_findings"})
+      risk=Risk.SAFE, taints=True, group="security", params={"finding_id": "the finding id from list_findings"})
 def explain_finding(ctx: ToolContext, finding_id: str) -> dict:
     f = _store(ctx).get(finding_id.strip())
     if not f:
@@ -214,3 +214,53 @@ def security_report(ctx: ToolContext, fmt: str = "html", target: str = "",
     return {"report": str(path), "format": fmt, "findings": len(findings),
             "summary": reports.summarize(findings),
             "note": f"Saved to {path}. Open it to view" + (" / Print to PDF." if fmt == "html" else ".")}
+
+
+# --------------------------------------------------------------- web / network (module 3)
+@tool("Passively assess an authorized host or domain: TLS configuration, HTTP security "
+      "headers, DNS security (SPF/DMARC/CAA/DNSSEC) and subdomains from certificate "
+      "transparency. Sends only ordinary, non-intrusive requests.",
+      risk=Risk.MEDIUM, taints=True, group="security", params={
+          "host": "the hostname/domain (must be in the authorized scope)",
+          "subdomains": "also enumerate subdomains from CT logs (default true)"},
+      describe=lambda a: f"Web/DNS assessment of {a.get('host')}")
+def scan_web(ctx: ToolContext, host: str, subdomains: bool = True) -> dict:
+    scope = _scope(ctx)
+    try:
+        h = scope.check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from None
+    from ..security.assess import assess_web
+    say = ctx.say or (lambda _s: None)
+    res = assess_web(h, h, _store(ctx), _intel(ctx), ctx=ctx, subdomains=subdomains,
+                     active=False, triage=True, progress=say)
+    res["note"] = ("Passive checks only. For an active scan (nmap/nuclei/nikto/zap) use "
+                   "scan_network, which asks before sending scan traffic.")
+    return {k: res[k] for k in ("summary", "total", "counts", "tools_run", "top",
+                                "attack_chains", "seconds", "scan_id", "note")}
+
+
+@tool("Actively scan an authorized host with installed network scanners (nmap for ports/"
+      "services, nuclei/nikto/zap for web issues). This sends scan traffic to the target, "
+      "so only run it on hosts you are authorized to test.", risk=Risk.HIGH, taints=True, group="security",
+      params={"host": "the hostname/IP (must be in the authorized scope)",
+              "ports": "optional nmap port spec, e.g. '1-1024' or '80,443'"},
+      describe=lambda a: f"ACTIVE network scan of {a.get('host')} (sends scan traffic)")
+def scan_network(ctx: ToolContext, host: str, ports: str = "") -> dict:
+    scope = _scope(ctx)
+    try:
+        h = scope.check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from None
+    from ..security.scanners import netscan
+    if not any(netscan.available().values()):
+        return {"ran": False, "note": "No active scanners installed. Install nmap and/or nuclei, "
+                "nikto, OWASP ZAP on this PC, then retry. (Passive checks are available now via scan_web.)",
+                "not_installed": list(netscan.TOOLS)}
+    from ..security.assess import assess_web
+    say = ctx.say or (lambda _s: None)
+    # Keep nmap port spec out of the orchestrator's generic path; nmap adapter reads default.
+    res = assess_web(h, h, _store(ctx), _intel(ctx), ctx=ctx, subdomains=False,
+                     active=True, triage=True, progress=say)
+    return {k: res[k] for k in ("summary", "total", "counts", "tools_run",
+                                "skipped_not_installed", "top", "attack_chains", "seconds", "scan_id")}

@@ -6,9 +6,9 @@ services you own or are authorized to test. It does **not** attack: there is no
 exploitation, spoofing, credential attack, wireless attack or denial-of-service here.
 JARVIS reasons over real scanner output — it never fabricates findings.
 
-This is delivered in increments. **Module 1 (code, dependencies, secrets) and the
-intelligence feeds + reports are complete and tested.** Module 3 (network/web scanning)
-follows the same design and scope gate.
+This is delivered in increments. **Modules 1 (code, dependencies, secrets), 2
+(intelligence feeds + reports) and 3 (web/network, passive + active) are complete and
+tested.** All share the one scope gate below.
 
 ## The one rule: authorized scope
 
@@ -97,10 +97,32 @@ winget install AquaSecurity.Trivy
 winget install gitleaks.gitleaks
 ```
 
+## Module 3 — web and network (authorized hosts)
+
+Two tools, both scope-gated to hosts you authorized:
+
+- **`scan_web` (passive, non-intrusive):** sends only ordinary requests —
+  - **TLS**: protocol version (flags TLS 1.1 and older), certificate trust, hostname
+    match, expiry.
+  - **HTTP security headers**: HSTS, CSP, X-Content-Type-Options, X-Frame-Options,
+    Referrer-Policy; insecure cookies (missing Secure/HttpOnly); server-version disclosure.
+  - **DNS security**: SPF, DMARC (and weak `p=none`), CAA, DNSSEC validation.
+  - **Attack surface**: subdomains from Certificate Transparency logs (crt.sh) — passive
+    OSINT, no traffic to the target.
+- **`scan_network` (active, asks first):** runs installed scanners against the target —
+  `nmap` (open ports / services, flags exposed telnet/RDP/redis/databases), `nuclei`
+  (templated known-vuln checks), `nikto` (web-server issues), OWASP ZAP baseline. This
+  sends scan traffic, so it is HIGH risk and JARVIS asks before running; it does nothing
+  if those tools aren't installed (it tells you which to install).
+
+Example: "authorize the host app.myclient.com (authorized by AcmeVDP), then do a web
+assessment" → passive. "now run an active network scan on it" → asks, then runs nmap/nuclei
+if installed.
+
 ## Scope and limits
 
-- Read-only analysis of code and dependencies; module 3 adds network scanning (also
-  scope-gated, with approval for active scans).
+- Code/dependency analysis is read-only. Network scanning is scope-gated; active
+  scans ask before sending traffic. No exploitation at any layer.
 - No exploitation, spoofing, credential or wireless attacks, or DoS — by design.
 - Findings are decision support, not proof. Confirm before you act on or report them.
 - Use only against assets you own or are explicitly authorized to test.

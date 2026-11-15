@@ -16,6 +16,20 @@ import subprocess
 from pathlib import Path
 
 from ..findings import Finding, Severity
+from .secrets import _RULES, _mask
+
+
+def _redact(text: str) -> str:
+    """Mask anything that looks like a secret in a raw source line before storing it, so an
+    external scanner's evidence can't become an unmasked copy of a credential."""
+    if not text:
+        return text
+    for _name, rx, _sev, _cwe in _RULES:
+        for m in rx.finditer(text):
+            secret = m.groupdict().get("secret") or m.group(0)
+            if len(secret) >= 6:
+                text = text.replace(secret, _mask(secret))
+    return text
 
 TOOLS = ("semgrep", "bandit", "gitleaks", "pip-audit", "osv-scanner", "trivy")
 
@@ -50,7 +64,7 @@ def parse_semgrep(data: dict, target: str) -> list[Finding]:
             cwe=[c if str(c).startswith("CWE") else f"CWE-{c}" for c in _cwe_ids(cwe)],
             references=meta.get("references", [])[:5],
             attack=_owasp_to_attack(meta.get("owasp", [])),
-            evidence=(extra.get("lines") or "")[:400], confidence="medium",
+            evidence=_redact((extra.get("lines") or "")[:400]), confidence="medium",
             raw={"check_id": r.get("check_id")}))
     return out
 
@@ -91,7 +105,7 @@ def parse_bandit(data: dict, target: str) -> list[Finding]:
             description=r.get("issue_text", "")[:1500],
             recommendation="Review and fix the flagged pattern; see the Bandit rule reference.",
             cwe=[cwe_id] if cwe_id else [], references=[cwe.get("link")] if cwe.get("link") else [],
-            evidence=(r.get("code") or "")[:400],
+            evidence=_redact((r.get("code") or "")[:400]),
             confidence=r.get("issue_confidence", "medium").lower(), raw={"test_id": r.get("test_id")}))
     return out
 

@@ -26,6 +26,17 @@ def _noop(_s: str) -> None:
     pass
 
 
+def _within(root: Path, p: Path) -> bool:
+    """True only if p is a real (non-symlink) file whose resolved path stays within root."""
+    try:
+        if p.is_symlink():
+            return False
+        rp = p.resolve()
+        return rp == root or root in rp.parents
+    except OSError:
+        return False
+
+
 # --------------------------------------------------------------- correlation
 def _norm_loc(loc: str) -> str:
     return re.sub(r"@[^@]+$", "", loc.split(":")[0].strip().lower().replace("\\", "/").split("/")[-1])
@@ -118,9 +129,15 @@ def ai_triage(ctx, findings: list[Finding], max_items: int = 40) -> list[str]:
             continue
         if item.get("confidence") in ("low", "medium", "high"):
             f.confidence = item["confidence"]
-        f.ai_note = str(item.get("reason", ""))[:500]
+        note = str(item.get("reason", ""))[:480]
+        # The model only ADVISES. It never sets status (a planted file must not be able to
+        # hide the weakness it carries). A human confirms via set_finding_status.
         if item.get("false_positive") is True:
-            f.status = "false_positive"
+            f.ai_note = ("AI suspects this may be a false positive — verify: " + note)[:500]
+            if f.confidence == "high":
+                f.confidence = "medium"
+        else:
+            f.ai_note = note
     return [str(c)[:300] for c in data.get("attack_chains", [])][:10]
 
 
@@ -136,23 +153,31 @@ def assess_code(path: Path, target: str, store: FindingStore, intel: Intel, ctx=
 
     progress("Scanning for hardcoded secrets…")
     import os
+    root = path.resolve()
     sfiles = 0
-    for dirpath, dirnames, filenames in os.walk(path):
-        dirnames[:] = [d for d in dirnames if d not in secrets._SKIP_DIRS and not d.startswith(".")]
+    for dirpath, dirnames, filenames in os.walk(path):          # os.walk does not descend symlinked dirs
+        dirnames[:] = [d for d in dirnames if d not in secrets._SKIP_DIRS and not d.startswith(".")
+                       and not os.path.islink(os.path.join(dirpath, d))]
         for fn in filenames:
-            findings += secrets.scan_file(Path(dirpath) / fn, target)
+            fp = Path(dirpath) / fn
+            if not _within(root, fp):                            # never follow a symlink out of scope
+                continue
+            findings += secrets.scan_file(fp, target)
             sfiles += 1
             if sfiles % 400 == 0:
                 progress(f"  …{sfiles} files")
     tools_run.append(f"built-in secrets ({sfiles} files)")
 
     progress("Checking dependencies against OSV…")
-    manifests = deps.find_manifests(path)
+    manifests = [m for m in deps.find_manifests(path) if _within(root, m)]
     pkg_count = 0
     for m in manifests:
         f, n = deps.scan_manifest(m, target, intel)
         findings += f
         pkg_count += n
+        if len(findings) > 5000:                                 # bound memory/time on huge trees
+            skipped.append("dependency scan truncated at 5000 findings")
+            break
     tools_run.append(f"OSV dependencies ({len(manifests)} manifests, {pkg_count} packages)")
 
     if use_external:
@@ -203,3 +228,79 @@ def assess_code(path: Path, target: str, store: FindingStore, intel: Intel, ctx=
                 for f in sorted(findings, key=lambda f: f.risk_score(), reverse=True)[:15]
                 if f.status != "false_positive"],
     }
+
+
+# --------------------------------------------------------------- web / network
+def assess_web(host: str, target: str, store: FindingStore, intel: Intel, ctx=None, *,
+               subdomains: bool = True, active: bool = False, triage: bool = True,
+               progress: Progress = _noop) -> dict:
+    """Assess an already scope-checked host. Passive by default (TLS, headers, DNS, CT logs);
+    active=True additionally runs installed network scanners (caller must have approval)."""
+    from .scanners import netdiscovery, netscan, web
+    scan_id = uuid.uuid4().hex[:12]
+    started = time.time()
+    findings: list[Finding] = []
+    tools_run: list[str] = []
+    skipped: list[str] = []
+    base_host = host.split("//")[-1].split("/")[0].split(":")[0]
+
+    progress("Checking TLS configuration…")
+    findings += web.check_tls(base_host)
+    tools_run.append("TLS")
+    progress("Checking HTTP security headers…")
+    findings += web.check_http_headers(base_host)
+    tools_run.append("HTTP headers")
+    progress("Checking DNS security (SPF/DMARC/CAA/DNSSEC)…")
+    findings += netdiscovery.check_dns_security(base_host)
+    tools_run.append("DNS")
+
+    if subdomains:
+        progress("Discovering subdomains from certificate transparency…")
+        subs, sub_findings = netdiscovery.discover_subdomains(base_host)
+        findings += sub_findings
+        tools_run.append(f"CT logs ({len(subs)} subdomains)")
+
+    if active:
+        avail = netscan.available()
+        for tool, ok in avail.items():
+            if not ok:
+                skipped.append(tool)
+                continue
+            progress(f"Running {tool} (active)…")
+            try:
+                findings += netscan.RUNNERS[tool](base_host, target)
+                tools_run.append(tool)
+            except Exception as exc:
+                skipped.append(f"{tool} (error: {str(exc)[:80]})")
+    else:
+        skipped += [f"{t} (active scan not requested)" for t in netscan.TOOLS]
+
+    progress("Correlating…")
+    findings = correlate(findings)
+    try:
+        intel.enrich(findings)
+    except Exception:
+        pass
+    chains: list[str] = []
+    if triage and ctx is not None:
+        progress("AI triage…")
+        chains = ai_triage(ctx, findings)
+
+    store.upsert(findings, scan_id)
+    finished = time.time()
+    counts = {s.label: 0 for s in Severity}
+    for f in findings:
+        if f.status != "false_positive":
+            counts[f.severity.label] += 1
+    summary = (f"{len(findings)} findings "
+               f"(Critical {counts['Critical']}, High {counts['High']}, Medium {counts['Medium']}, "
+               f"Low {counts['Low']}, Info {counts['Info']})")
+    store.record_scan(scan_id, "web" if not active else "web+active", target, started, finished,
+                      ", ".join(tools_run), summary)
+    return {"scan_id": scan_id, "target": target, "summary": summary, "counts": counts,
+            "total": len(findings), "tools_run": tools_run, "skipped_not_installed": skipped,
+            "attack_chains": chains, "seconds": round(finished - started, 1),
+            "top": [{"severity": f.severity.label, "title": f.title, "location": f.location,
+                     "cve": f.cve[:2], "risk": f.risk_score(), "id": f.fingerprint()}
+                    for f in sorted(findings, key=lambda f: f.risk_score(), reverse=True)[:15]
+                    if f.status != "false_positive"]}

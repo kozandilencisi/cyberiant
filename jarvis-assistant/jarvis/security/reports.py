@@ -39,6 +39,13 @@ def summarize(findings: list[Finding]) -> dict:
 
 
 # --------------------------------------------------------------- CSV / JSON
+def _csv_safe(value) -> str:
+    """Neutralize spreadsheet formula injection: a cell starting with = + - @ (or tab/CR)
+    is executed by Excel/Sheets, so prefix it with a quote."""
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def to_csv(findings: list[Finding]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -46,10 +53,11 @@ def to_csv(findings: list[Finding]) -> str:
                 "confidence", "cve", "cwe", "cvss", "epss", "kev", "mitre_attack",
                 "recommendation", "evidence"])
     for f in _ordered(findings):
-        w.writerow([f.severity.label, f.risk_score(), f.title, f.location, f.category, f.scanner,
-                    f.status, f.confidence, ";".join(f.cve), ";".join(f.cwe), f.cvss or "",
-                    f.epss or "", "yes" if f.kev else "", ";".join(f.attack),
-                    f.recommendation, f.evidence])
+        w.writerow([_csv_safe(x) for x in (
+            f.severity.label, f.risk_score(), f.title, f.location, f.category, f.scanner,
+            f.status, f.confidence, ";".join(f.cve), ";".join(f.cwe), f.cvss or "",
+            f.epss or "", "yes" if f.kev else "", ";".join(f.attack),
+            f.recommendation, f.evidence)])
     return buf.getvalue()
 
 
@@ -86,7 +94,7 @@ def to_html(findings: list[Finding], title: str = "JARVIS Security Assessment",
               <div class="tags">{''.join(tags)}</div></td>
           <td>{html.escape(f.recommendation)}
               {f'<div class="ai">AI: {html.escape(f.ai_note)}</div>' if f.ai_note else ''}
-              <div class="meta">scanner: {html.escape(f.scanner)} · confidence: {f.confidence} · status: {f.status}</div></td>
+              <div class="meta">scanner: {html.escape(f.scanner)} · confidence: {html.escape(f.confidence)} · status: {html.escape(f.status)}</div></td>
         </tr>""")
     cards = "".join(
         f'<div class="card" style="border-color:{_SEV_COLOR[k]}"><div class="n">{s["counts"][k]}</div>'

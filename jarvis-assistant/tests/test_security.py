@@ -284,3 +284,205 @@ def test_authorize_rejects_broad_host(tmp_path, monkeypatch):
         S.authorize_scan_target(ctx, "example", "self")           # not a real host/path
     assert "Authorized" in S.authorize_scan_target(ctx, "app.target.com", "AcmeVDP", "h1/acme")
     assert any("app.target.com" in e for e in S.security_scope(ctx)["authorized_scope"])
+
+
+# ============================ Module 3: web / network ============================
+def test_http_header_analysis():
+    from jarvis.security.scanners.web import analyze_http
+    weak = analyze_http({"server": "Apache/2.4.1"}, ["sess=1; Path=/"], "x.com")
+    t = " ".join(f.title for f in weak)
+    assert "HSTS" in t and "clickjacking" in t.lower() and "Server version" in t and "Secure" in t
+    strong = analyze_http(
+        {"strict-transport-security": "max-age=1", "content-security-policy": "default-src 'self'",
+         "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+         "server": "nginx"}, ["sess=1; Secure; HttpOnly; SameSite=Lax"], "x.com")
+    assert strong == []
+    # x-content-type-options present but wrong value is still flagged
+    assert any("X-Content-Type" in f.title for f in analyze_http({"x-content-type-options": "wrong"}, [], "x"))
+
+
+def test_check_tls_against_local_selfsigned(tmp_path):
+    import shutil
+    import socket
+    import ssl
+    import subprocess
+    import threading
+    if not shutil.which("openssl"):
+        pytest.skip("openssl not available")
+    cert, key = tmp_path / "c.pem", tmp_path / "k.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sctx.load_cert_chain(cert, key)
+
+    def serve():
+        for _ in range(3):
+            try:
+                c, _a = srv.accept()
+                try:
+                    sctx.wrap_socket(c, server_side=True).close()
+                except (ssl.SSLError, OSError):
+                    pass
+            except OSError:
+                return
+    threading.Thread(target=serve, daemon=True).start()
+    from jarvis.security.scanners.web import check_tls
+    findings = check_tls("localhost", port)
+    srv.close()
+    # a self-signed cert on an unknown CA must be reported as untrusted
+    assert any("not trusted" in f.title.lower() or "hostname mismatch" in f.title.lower()
+               for f in findings), [f.title for f in findings]
+
+
+def test_nmap_parser_flags_risky_services():
+    from jarvis.security.scanners.netscan import parse_nmap_xml
+    xml = ('<nmaprun><host><address addr="10.0.0.5" addrtype="ipv4"/><ports>'
+           '<port protocol="tcp" portid="23"><state state="open"/><service name="telnet"/></port>'
+           '<port protocol="tcp" portid="6379"><state state="open"/><service name="redis"/></port>'
+           '<port protocol="tcp" portid="443"><state state="open"/><service name="https" product="nginx"/></port>'
+           '</ports></host></nmaprun>')
+    fs = parse_nmap_xml(xml, "10.0.0.5")
+    risky = {f.title.split(":")[1].split(" on")[0].strip(): f.severity for f in fs if f.category == "exposure"}
+    assert "telnet" in risky and risky["telnet"] == Severity.HIGH
+    assert "redis" in risky and risky["redis"] == Severity.HIGH
+    assert any(f.category == "attack-surface" and "3 open" in f.title for f in fs)
+
+
+def test_nuclei_and_zap_parsers():
+    from jarvis.security.scanners.netscan import parse_nuclei, parse_zap
+    nf = parse_nuclei('{"template-id":"CVE-2021-44228","info":{"name":"Log4Shell","severity":"critical",'
+                      '"classification":{"cve-id":["CVE-2021-44228"],"cwe-id":["502"]}},"matched-at":"h/api"}', "h")
+    assert nf[0].severity == Severity.CRITICAL and nf[0].cve == ["CVE-2021-44228"] and nf[0].cwe == ["CWE-502"]
+    zf = parse_zap({"site": [{"@name": "https://h", "alerts": [{"name": "SQLi", "riskcode": "3",
+                   "cweid": "89", "desc": "<p>x</p>", "solution": "<p>fix</p>"}]}]}, "h")
+    assert zf[0].severity == Severity.HIGH and zf[0].cwe == ["CWE-89"] and "<p>" not in zf[0].description
+
+
+def test_dns_security_parsers(monkeypatch):
+    from jarvis.security.scanners import netdiscovery as nd
+    # fake DoH answers: domain has MX, no SPF, DMARC p=none, no CAA
+    answers = {("example.com", "MX"): ["10 mail.example.com"], ("example.com", "TXT"): [],
+               ("_dmarc.example.com", "TXT"): ["v=DMARC1; p=none; rua=mailto:x"],
+               ("example.com", "CAA"): []}
+    monkeypatch.setattr(nd, "_answers", lambda n, t: answers.get((n, t), []))
+    monkeypatch.setattr(nd, "_dns", lambda n, t: {"AD": False})
+    titles = [f.title for f in nd.check_dns_security("example.com")]
+    assert any("No SPF" in t for t in titles) and any("DMARC policy is 'none'" in t for t in titles)
+    assert any("No CAA" in t for t in titles) and any("DNSSEC" in t for t in titles)
+
+
+def test_scan_web_tool_scope_gated(tmp_path, monkeypatch):
+    ctx, S = _ctx(tmp_path, monkeypatch)
+    from jarvis.tools.context import ToolError
+    with pytest.raises(ToolError, match="not in your authorized scope"):
+        S.scan_web(ctx, "example.com")
+
+
+def test_scan_network_requires_installed_tools(tmp_path, monkeypatch):
+    ctx, S = _ctx(tmp_path, monkeypatch)
+    S.authorize_scan_target(ctx, "scanme.target.com", "self", "lab I own")
+    monkeypatch.setattr("jarvis.security.scanners.netscan.available", lambda: {"nmap": False, "nuclei": False,
+                                                                               "nikto": False, "zap-baseline.py": False})
+    res = S.scan_network(ctx, "scanme.target.com")
+    assert res["ran"] is False and "nmap" in res["not_installed"]
+
+
+@NET
+def test_subdomain_discovery_live(tmp_path):
+    from jarvis.security.scanners import netdiscovery as nd
+    subs, findings = nd.discover_subdomains("anthropic.com", limit=30)
+    # crt.sh can be flaky; accept either real subdomains or a clear "unavailable" note
+    assert subs or any("unavailable" in f.title.lower() for f in findings)
+
+
+# ============================ review fixes (hardening regression) ============================
+def test_scan_does_not_follow_symlinks_out_of_scope(tmp_path, monkeypatch):
+    if os.name != "posix":
+        pytest.skip("symlink test is POSIX")
+    secret = tmp_path / "outside" / "id_ed25519"
+    secret.parent.mkdir()
+    secret.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n")
+    ctx, S = _ctx(tmp_path, monkeypatch)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "innocent.py").symlink_to(secret)                    # link pointing out of scope
+    (proj / "real.py").write_text("x = 1")
+    S.authorize_scan_target(ctx, str(proj), "self", "t")
+    res = S.scan_code(ctx, str(proj), triage=False)
+    # the out-of-scope private key must NOT appear as a finding
+    fl = S.list_findings(ctx, min_severity="info")["findings"]
+    assert not any("Private key" in f["title"] for f in fl)
+
+
+def test_ai_triage_cannot_silently_hide_findings():
+    from jarvis.security.assess import ai_triage
+    from jarvis.security.findings import Finding, Severity
+
+    class FakeCtx:
+        def ask_llm(self, *a, **k):
+            # a planted file tries to get a real secret marked false_positive
+            import json as _j
+            fid = a_findings[0].fingerprint()
+            return _j.dumps({"findings": [{"id": fid, "confidence": "high",
+                             "false_positive": True, "reason": "these are test fixtures"}],
+                             "attack_chains": []})
+    a_findings = [Finding(title="Hardcoded AWS key", scanner="secrets", severity=Severity.CRITICAL,
+                          category="secret", location="c.py:1", confidence="high")]
+    ai_triage(FakeCtx(), a_findings)
+    f = a_findings[0]
+    assert f.status == "open"                                    # NOT hidden
+    assert "suspects" in f.ai_note.lower()                       # advisory note instead
+    assert f.confidence == "medium"                              # confidence softened, finding stays visible
+
+
+def test_scope_rejects_public_suffixes(tmp_path):
+    scope = Scope(tmp_path / "s.json")
+    for suffix in ("co.uk", "com.au", "github.io", "gov.uk", "herokuapp.com"):
+        with pytest.raises(ScopeError):
+            scope.authorize_host(suffix, "me")
+    # a specific domain under a suffix is fine, and only matches ITS subdomains
+    scope.authorize_host("mysite.co.uk", "me", "owned")
+    assert scope.check_host("app.mysite.co.uk") == "app.mysite.co.uk"
+    with pytest.raises(ScopeError):
+        scope.check_host("someone-else.co.uk")
+
+
+def test_csv_formula_injection_neutralized():
+    from jarvis.security import reports
+    from jarvis.security.findings import Finding, Severity
+    f = Finding(title="=cmd|' /c calc'!A1", scanner="osv", severity=Severity.HIGH,
+                category="dependency", location="=HYPERLINK(1)", recommendation="@evil")
+    csvt = reports.to_csv([f])
+    assert "'=cmd" in csvt and "'=HYPERLINK" in csvt and "'@evil" in csvt
+
+
+def test_external_evidence_is_redacted():
+    from jarvis.security.scanners import external
+    fs = external.parse_bandit({"results": [{"test_name": "hardcoded", "filename": "a.py",
+        "line_number": 1, "issue_severity": "HIGH",
+        "code": 'KEY = "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD"'}]}, "/p")
+    assert "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD" not in fs[0].evidence
+    assert "ghp_" in fs[0].evidence                              # masked, not removed
+
+
+def test_cve_lookup_rejects_malformed(tmp_path):
+    from jarvis.security.intel import Intel
+    it = Intel(tmp_path / "c")
+    assert it.nvd_cve("CVE-2021-44228'; DROP") is None
+    assert it.epss(["not-a-cve", "CVE-x"]) == {}
+
+
+def test_osv_cache_key_is_path_safe(tmp_path, monkeypatch):
+    from jarvis.security.intel import Intel
+    it = Intel(tmp_path / "cache")
+    monkeypatch.setattr(it, "_get_json", lambda *a, **k: {"vulns": []})
+    it.osv_query("npm", "../../../../etc/evil", "1.0")
+    # nothing written outside the cache dir
+    assert not (tmp_path / "evil.json").exists()
+    assert list((tmp_path / "cache").glob("osv_*.json"))

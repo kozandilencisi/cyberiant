@@ -11,8 +11,11 @@ hosts are fixed constants, so there is no SSRF surface here.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import time
+import urllib.parse
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -78,7 +81,8 @@ class Intel:
     # ------------------------------------------------------------ feeds
     def osv_query(self, ecosystem: str, name: str, version: str) -> list[dict]:
         """Vulnerabilities affecting name@version in ecosystem (PyPI, npm, Go, ...)."""
-        key = f"osv_{ecosystem}_{name}_{version}".replace("/", "_")[:120]
+        # Hash the cache key so a hostile package name can't escape the cache dir as a path.
+        key = "osv_" + hashlib.sha256(f"{ecosystem}\x1f{name}\x1f{version}".encode()).hexdigest()[:40]
 
         def load():
             d = self._get_json(OSV_API, {"version": version,
@@ -88,7 +92,7 @@ class Intel:
 
     def epss(self, cves: list[str]) -> dict[str, float]:
         """EPSS score (0..1) for each CVE. Batched."""
-        cves = [c for c in {c.upper() for c in cves} if c.startswith("CVE-")]
+        cves = [c for c in {c.upper().strip() for c in cves} if re.fullmatch(r"CVE-\d{4}-\d{4,19}", c)]
         if not cves:
             return {}
         out: dict[str, float] = {}
@@ -97,7 +101,7 @@ class Intel:
             key = "epss_" + str(hash(tuple(sorted(batch))) & 0xffffffff)
 
             def load(batch=batch):
-                d = self._get_json(EPSS_API + "?cve=" + ",".join(batch))
+                d = self._get_json(EPSS_API + "?cve=" + urllib.parse.quote(",".join(batch)))
                 return d.get("data", []) if isinstance(d, dict) else []
             for rec in self._cached(key, load, ttl=24 * 3600) or []:
                 try:
@@ -121,8 +125,8 @@ class Intel:
 
     def nvd_cve(self, cve: str) -> dict | None:
         """CVSS score, CWE ids and references for one CVE, from NVD."""
-        cve = cve.upper()
-        if not cve.startswith("CVE-"):
+        cve = cve.upper().strip()
+        if not re.fullmatch(r"CVE-\d{4}-\d{4,19}", cve):      # validate shape; no query injection
             return None
 
         def load():

@@ -24,7 +24,21 @@ from ..ui.remote import write_secret   # owner-only, atomic writer
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 # Public hosts whose owners have NOT authorized blanket scanning: never allow as scope.
 _FORBIDDEN_HOSTS = {"localhost"}
-_FORBIDDEN_SUFFIXES = (".gov", ".mil")
+_FORBIDDEN_SUFFIXES = (".gov", ".mil", ".gov.uk", ".mil.uk", ".gov.au", ".mil.au", ".gc.ca",
+                       ".gov.in", ".gob.mx", ".govt.nz")
+# Common multi-label public suffixes: authorizing one of these bare would put an entire
+# registrar namespace in scope, so a target must have a label BELOW it (example.co.uk, not co.uk).
+_PUBLIC_SUFFIXES = {
+    "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "sch.uk", "ac.uk", "gov.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au", "asn.au",
+    "co.nz", "net.nz", "org.nz", "govt.nz", "ac.nz", "co.za", "org.za", "web.za",
+    "com.br", "net.br", "org.br", "gov.br", "co.in", "net.in", "org.in", "gov.in", "ac.in",
+    "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp", "com.cn", "net.cn", "org.cn", "gov.cn",
+    "com.mx", "gob.mx", "com.sg", "edu.sg", "gov.sg", "com.hk", "org.hk", "co.kr", "or.kr",
+    "github.io", "gitlab.io", "pages.dev", "web.app", "firebaseapp.com", "herokuapp.com",
+    "netlify.app", "vercel.app", "cloudfront.net", "azurewebsites.net", "appspot.com",
+    "s3.amazonaws.com", "blogspot.com", "wordpress.com", "amazonaws.com", "r2.dev",
+}
 
 
 class ScopeError(Exception):
@@ -96,6 +110,9 @@ class Scope:
             raise ScopeError(f"{host!r} is not a specific hostname")
         if host.count(".") < 1 or host.endswith(_FORBIDDEN_SUFFIXES):
             raise ScopeError(f"{host} is too broad or not permitted for automated scope")
+        if host in _PUBLIC_SUFFIXES:
+            raise ScopeError(f"{host} is a public suffix (a whole registrar namespace); authorize a "
+                             f"specific domain under it, e.g. yoursite.{host}")
         entry = ScopeEntry("host", host, authorized_by, note, time.time())
         self._add(entry)
         return entry

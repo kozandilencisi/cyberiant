@@ -97,8 +97,8 @@ def parse_pinned(path: Path) -> list[tuple[str, str, str]]:
                     out.append(("Packagist", pkg["name"], pkg["version"].lstrip("v")))
     except (ValueError, KeyError):
         return out
-    # de-dup
-    return sorted(set(out))
+    # de-dup, capped so a hostile lockfile can't trigger tens of thousands of OSV calls
+    return sorted(set(out))[:2000]
 
 
 def _severity_of(vuln: dict) -> Severity:
@@ -157,9 +157,10 @@ def find_manifests(root: Path, limit: int = 200) -> list[Path]:
     skip = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "vendor"}
     import os
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if d not in skip and not d.startswith(".")
+                       and not os.path.islink(os.path.join(dirpath, d))]
         for fn in filenames:
-            if fn in LOCKFILES:
+            if fn in LOCKFILES and not os.path.islink(os.path.join(dirpath, fn)):
                 out.append(Path(dirpath) / fn)
                 if len(out) >= limit:
                     return out
