@@ -1,20 +1,33 @@
-# JARVIS: a local voice assistant for your Windows PC
+# JARVIS: a local voice assistant & cybersecurity workstation for your Windows PC
 
 A JARVIS-inspired personal assistant that **listens, thinks, remembers and acts**,
-running locally on your own hardware with Ollama. It is built and tuned for a
-**GTX 1660 Ti (6 GB) + 32 GB RAM** Windows 11 machine with Ollama, Hermes Agent and
-OpenCode already installed.
+running entirely locally on your own hardware with Ollama. It is built and tuned for a
+**GTX 1660 Ti (6 GB) + 32 GB RAM** Windows 11 machine.
 
 Say **"Hey Jarvis"** and talk. A holographic 3D core reacts to your voice and its own,
 showing when it is listening, thinking, executing and speaking. It answers in a natural British voice, opens apps,
 controls volume and media, reads your screen, manages files, researches the web,
 sets reminders, remembers what you tell it across restarts, and hands coding work to
-OpenCode or long jobs to Hermes. Anything risky waits for your **"yes"**.
+OpenCode or long jobs to the Hermes CLI. Anything risky waits for your **"yes"**.
+
+It is also a **defensive cybersecurity workstation**: a scope-gated security-assessment
+platform (code/dependency/secret scanning, web/network checks, authorized lab pentesting),
+a living RAG **knowledge base** it learns from, and **HERMES** — a team of ten specialist
+security agents over the same local model. Everything stays authorized-only, approval-gated
+and audited. See [Cybersecurity workstation](#cybersecurity-workstation-hermes) below and
+[docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md).
 
 > Honest scope: this is an LLM agent with a 4-billion-parameter local model, not
 > the film's AI. It is good at everyday computer tasks, quick research and
-> conversation, and weaker at long chains of reasoning than cloud models. See
+> conversation, authorized defensive security work, and weaker at long chains of reasoning
+> than cloud models. It **finds and validates** security weaknesses and reasons over real
+> tool output — it does not exploit, and it never fabricates findings. See
 > [Testing status](#testing-status) for what has been verified where.
+
+> **Two things named "Hermes":** the **Hermes CLI** is a separate third-party agent JARVIS
+> can *delegate* long jobs to (see [Delegation](#using-it-with-opencode-and-hermes)).
+> **HERMES** (capitalised) is JARVIS's own built-in team of security specialist agents (see
+> [below](#cybersecurity-workstation-hermes)). They are unrelated.
 
 ## Quick start (Windows 11)
 
@@ -27,6 +40,7 @@ git clone https://github.com/projects-at/login-register-manage.git
 cd login-register-manage\jarvis-assistant
 powershell -ExecutionPolicy Bypass -File .\install.ps1        # asks before each download
 .\jarvis.cmd selftest --audio                                  # verify every capability
+.\jarvis.cmd knowledge seed                                    # load the curated security knowledge
 .\jarvis.cmd                                                   # start: 3D interface + voice
 ```
 
@@ -37,6 +51,13 @@ Ollama, Hermes or OpenCode configuration.
 
 Add `-GpuStt` to install the CUDA libraries that let Whisper run on the GPU (≈1 GB;
 optional, since CPU transcription is fine).
+
+Two optional one-time choices:
+- **How much runs without asking:** `.\jarvis.cmd power balanced` (auto-runs SAFE/LOW/MEDIUM
+  actions; HIGH-risk ones such as shell, delete, installs and pentests always ask). `safe`
+  and `careful` (default) are the other presets.
+- **Security knowledge:** `knowledge seed` above loads the bundled curated pack; add real
+  disclosed reports with `.\jarvis.cmd knowledge pull hackerone-reports`.
 
 ## Using it
 
@@ -50,8 +71,12 @@ optional, since CPU transcription is fine).
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
-| Security assessment (authorized code/dependency scanning) | ask: "authorize this folder, then scan it for vulnerabilities" ([docs](docs/SECURITY_PLATFORM.md)) |
-| Security learning (RAG knowledge base, threat intel) | ask: "learn now", "ask security <question>" ([docs](docs/SECURITY_PLATFORM.md)) |
+| Security assessment (authorized code/dependency/web scanning) | ask: "authorize this folder, then scan it for vulnerabilities" ([docs](docs/SECURITY_PLATFORM.md)) |
+| HERMES specialist agents | `.\jarvis.cmd hermes list`; ask: "ask the pentest agent to assess 192.168.56.101" |
+| Authorized lab pentest | ask: "authorize the host 192.168.56.101 (my lab), then run a pentest on it"; say "stop" to halt |
+| Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name>`; ask: "ask security how do I prevent SSRF?" |
+| Threat intel + learning | ask: "learn now", "what's trending in ransomware", "learn from the hackerone reports" |
+| How much runs without asking | `.\jarvis.cmd power show \| safe \| careful \| balanced` |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |
 | Apple Watch key | `.\jarvis.cmd remote key-add watch` (`key-list`, `key-revoke`) |
@@ -112,8 +137,48 @@ isn't running, JARVIS starts it. Errors and start-up details go to
 | Web | Search (DuckDuckGo, or your SearXNG), read pages, sourced research summaries, weather (Open-Meteo, no key) | safe |
 | Tasks | Timers, reminders (spoken + Windows notification), to-do list | low |
 | System | Health report incl. GPU/VRAM, lock, sleep, shutdown/restart (cancellable), PowerShell commands | low → high |
-| Delegation | OpenCode for coding tasks, Hermes Agent for long or skill-based jobs | high |
+| Delegation | OpenCode for coding tasks, Hermes CLI for long or skill-based jobs | high |
+| Security scanning | Code/dependency/secret SAST, web/TLS/DNS checks, authorized network scan; scope-gated, AI-triaged, **real scanner output only** | medium → high |
+| HERMES agents | Ten scoped security specialists (analyst, pentest, SOC, threat-intel, malware [static], forensics, network, vuln-research, automation, research) with a router and bounded delegation | varies (per tool) |
+| Authorized pentest | nmap → enumerate → scan → validate (sqlmap **detection mode**) → report, against lab targets you authorize; one word stops it | high |
+| Learning | RAG knowledge base (curated pack + CVEs + threat feeds + disclosed reports), human-gated LoRA fine-tune | low |
 | Extensibility | Python plugins (`%USERPROFILE%\.jarvis\plugins`), external MCP servers as tools, JARVIS itself as an MCP server | configurable |
+
+## Cybersecurity workstation (HERMES)
+
+A defensive, authorized-only security platform is built in. It **discovers, scores, explains
+and helps you fix** weaknesses; it does **not** exploit, and it reasons over real scanner
+output rather than inventing findings. Full details in
+[docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md); the short version:
+
+* **One rule — authorized scope.** Nothing is scanned until it is in your scope (a folder you
+  own, or a host you are explicitly allowed to test). Bare TLDs, `*`, public IPs and
+  `.gov`/`.mil` are refused, so it can't be used for mass or unauthorized scanning — even if
+  injected text in a scanned file tries to redirect it.
+* **Assessment platform.** Code/dependency/secret scanning (built-in + `semgrep`/`trivy`/…
+  when installed), web checks (TLS, HTTP headers, DNS, Certificate-Transparency subdomains),
+  authorized network scanning (`nmap`/`nuclei`/`nikto`), CVE intelligence (NVD, CISA KEV,
+  EPSS), and HTML/CSV/JSON/PDF reports. The local model triages the **real** findings.
+* **HERMES specialist agents.** `hermes list` shows ten roles — Security Analyst, Penetration
+  Tester, Vulnerability Researcher, SOC Analyst, Threat Intelligence, **Malware Analyst
+  (static-only)**, Network Security, Digital Forensics, Security Automation, Research. Each is
+  the local model wearing a role persona with its tools *narrowed* to that job; a router picks
+  the right one ("ask the pentest agent to…") and agents can delegate sub-tasks. It adds no
+  new power: every call still goes through the same approval policy, sandbox and audit log.
+* **Authorized lab pentest.** Point it at a lab box you authorized and it chains the real
+  tools itself: nmap recon → content discovery → nuclei/nikto → **sqlmap in detection mode**
+  (confirms SQLi, never dumps/shells) → correlate → attack-path report. HIGH-risk, so it asks
+  before sending traffic; say **"stop"** to halt immediately.
+* **Learning (RAG, not retraining).** `knowledge seed` loads a curated, verified pack
+  (OWASP/CWE/ATT&CK/NIST); `knowledge pull <name>` adds real disclosed reports
+  (`hackerone-reports`, `payloads`, `owasp-cheatsheets`, or any GitHub markdown repo) as
+  untrusted community-trust material — retrieval only, **never** used for training. `ask
+  security <question>` answers from retrieved, cited knowledge. Optional LoRA fine-tuning is a
+  separate, human-gated, verified-only GPU/cloud step ([docs/TRAINING.md](docs/TRAINING.md)).
+* **Not built, by design:** autonomous exploitation, credential brute-force/cracking, Active
+  Directory attacks and wireless attacks. JARVIS validates and explains weaknesses; it does
+  not fire exploits or crack credentials on its own. Use only against assets you own or are
+  explicitly authorized to test.
 
 ## Use it from your phone, laptop or Apple Watch
 
@@ -319,10 +384,15 @@ keys are in `jarvis/config.py`). Examples:
 ```toml
 [permissions]
 auto_approve = "low"          # safe | low | medium (high always asks)
+                              # or run: jarvis power balanced   (safe | careful | balanced)
 allowed_roots = ["~", "D:/Projects"]
 
 [permissions.tools]
 run_command = "deny"          # allow | ask | deny, per tool
+
+[security]
+tools = "auto"                # auto (show when doing security work) | always | off
+max_resource_files = 300      # raise to ingest more of a large learning repo
 ```
 
 ## Using it with OpenCode and Hermes
@@ -371,12 +441,20 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 251 automated tests (241 offline + live web/intel/RAG + real-tool pentest): tools, permissions and the
-  prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
-  and the 3D interface in Chromium, voice, error recovery and start-up paths, and remote
-  access (Tailscale, Cloudflare Access login checks with real RSA signatures, the
-  interface on a phone-sized browser through both, Apple Watch keys, the supervisor). Plus 6
-  real-model scenarios, including the complete voice → model → action → speech workflow.
+* ~290 automated tests (most offline + live web/intel/RAG + a real-tool pentest): tools,
+  permissions and the prompt-injection rules, path sandbox, memory, scheduler, planner, MCP,
+  the interface server and the 3D interface in Chromium, voice, error recovery and start-up
+  paths, and remote access (Tailscale, Cloudflare Access login checks with real RSA
+  signatures, the interface on a phone-sized browser through both, Apple Watch keys, the
+  supervisor). The security platform is covered too: scope-gate bypass regressions, scanner
+  output parsing, the knowledge base and curated seeding, the HERMES agent layer (role
+  scoping can't be escaped, depth-capped delegation, static-only malware triage), the
+  learning-resource fetch (github-only, markdown-only, never executes repo code), and the
+  permission power-modes. Plus 6 real-model scenarios, including the full
+  voice → model → action → speech workflow.
+* Every security-sensitive change in this project was reviewed by a `cybersecurity-analyst`
+  pass (SSRF, injection, path-traversal, training-set poisoning, agent scope-bypass,
+  permission escalation) and the findings fixed with regression tests.
 * Voice with real models: wake word matches the reference openWakeWord within 0.007;
   the full loop "Hey Jarvis → VAD → Whisper → agent → Kokoro speech" ran through a
   virtual microphone; spoken "yes, go ahead" approvals work.
@@ -396,7 +474,8 @@ reports PASS/FAIL for each item and writes `%USERPROFILE%\.jarvis\selftest.txt`.
 * [docs/MODEL_SELECTION.md](docs/MODEL_SELECTION.md): model comparison and VRAM budget
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, data flow, plugins, MCP
 * [docs/TESTING.md](docs/TESTING.md): what was tested, how, and the results
-* [docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md): the AI security-assessment platform (authorized testing)
+* [docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md): the AI security-assessment platform, HERMES agents, pentest and learning (authorized testing)
+* [docs/TRAINING.md](docs/TRAINING.md): optional, human-gated LoRA/QLoRA fine-tuning on verified knowledge
 
 ## Troubleshooting
 
