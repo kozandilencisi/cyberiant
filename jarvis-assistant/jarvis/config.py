@@ -138,7 +138,25 @@ DEFAULTS: dict[str, Any] = {
         # from your request, latched for the session); "always" always; "off" never.
         "tools": "auto",
     },
+    "hermes": {
+        # HERMES specialist-agent team. max_depth caps how far agents may delegate to each
+        # other (top-level -> agent -> one sub-delegation), so routing can't loop.
+        "max_depth": 2,
+    },
     "mcp_servers": [],
+}
+
+# Named permission presets ("power modes"). Each only changes how much runs without asking;
+# the HIGH-risk approval gate, the shell blocklist, the path sandbox and the audit log are
+# always in force — a preset never disables a safety rail. `jarvis power <name>` applies one.
+POWER_MODES: dict[str, dict] = {
+    # Cautious: only read-only/SAFE actions run without asking.
+    "safe": {"auto_approve": "safe"},
+    # Default out of the box: harmless side effects (open app, timer, remember) auto-run.
+    "careful": {"auto_approve": "low"},
+    # Balanced (recommended): also auto-run MEDIUM actions (write files, type, close apps);
+    # HIGH-risk ones (shell, delete, pentest, power-off, installs) still ask every time.
+    "balanced": {"auto_approve": "medium"},
 }
 
 
@@ -277,6 +295,69 @@ class Config:
             d.mkdir(parents=True, exist_ok=True)
 
 
+def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
+    """Set ``key = "value"`` under ``[section]`` in TOML text, preserving comments and the
+    rest of the file. Inserts the section/key if absent. Only handles a top-level table and a
+    quoted-string scalar — enough for the simple settings JARVIS writes."""
+    import re
+    literal = f'{key} = "{value}"'
+    lines = content.splitlines()
+    # locate the [section] header and the extent of its body (until the next top-level header)
+    start = None
+    for i, ln in enumerate(lines):
+        if re.match(rf'^\s*\[{re.escape(section)}\]\s*(#.*)?$', ln):
+            start = i
+            break
+    if start is None:
+        sep = "" if content.endswith("\n") or not content else "\n"
+        tail = "" if not content or content.endswith("\n") else "\n"
+        return content + f"{tail}{sep}[{section}]\n{literal}\n"
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if re.match(r'^\s*\[', lines[j]):
+            end = j
+            break
+    for j in range(start + 1, end):
+        if re.match(rf'^\s*{re.escape(key)}\s*=', lines[j]):
+            indent = lines[j][:len(lines[j]) - len(lines[j].lstrip())]
+            comment = ""
+            m = re.search(r'(\s#.*)$', lines[j])
+            # keep a trailing comment only if it is not inside the quoted value
+            if m and lines[j].count('"') % 2 == 0:
+                comment = m.group(1)
+            lines[j] = f"{indent}{literal}{comment}"
+            return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
+    lines.insert(start + 1, literal)
+    return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
+
+
+def apply_power_mode(cfg: "Config", name: str) -> str:
+    """Write a named permission preset to the user's config.toml. Returns a status message.
+    Never touches the safety rails — only ``permissions.auto_approve``."""
+    name = (name or "").strip().lower()
+    if name not in POWER_MODES:
+        raise ConfigError(f"unknown power mode {name!r}; choose one of: {', '.join(POWER_MODES)}")
+    level = POWER_MODES[name]["auto_approve"]
+    path = cfg.path or (cfg.home / "config.toml")
+    content = path.read_text(encoding="utf-8") if path.exists() else ""
+    content = _set_toml_scalar(content, "permissions", "auto_approve", level)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    cfg.set("permissions.auto_approve", level)
+    return (f"Power mode set to '{name}' (permissions.auto_approve = \"{level}\"). "
+            "HIGH-risk actions still ask every time; the shell blocklist, path sandbox and "
+            "audit log are unchanged. Restart JARVIS for it to take effect.")
+
+
+def current_power_mode(cfg: "Config") -> str:
+    """Name the active preset from the live auto_approve level, or 'custom'."""
+    level = str(cfg.get("permissions.auto_approve", "low")).lower()
+    for pname, preset in POWER_MODES.items():
+        if preset["auto_approve"] == level:
+            return pname
+    return "custom"
+
+
 CONFIG_TEMPLATE = """\
 # JARVIS configuration. Only set what you want to change; everything else uses
 # the defaults in jarvis/config.py. JARVIS never edits Ollama/Hermes/OpenCode config.
@@ -297,6 +378,7 @@ tts_voice = "bm_george"      # British male. Others: bm_lewis, bm_daniel, am_mic
 
 [permissions]
 auto_approve = "low"         # safe | low | medium  (high-risk actions always ask)
+                             # or run: jarvis power balanced   (safe | careful | balanced)
 allowed_roots = ["~"]        # folders JARVIS may read/write
 
 # [permissions.tools]

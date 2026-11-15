@@ -44,6 +44,7 @@ class ToolContext:
     say: Callable[[str], None] | None = None   # speak/print a side message
     run_steps: Callable[[str, list[str]], str] | None = None  # run a list of instructions (routines)
     security_mode: bool = False   # expose the (large) security toolset only when doing security work
+    hermes: Any = None            # the HERMES specialist-agent team (set in app.build)
 
     @property
     def model(self) -> str:
@@ -70,11 +71,12 @@ class ToolContext:
 
 # A few security tools stay visible so the model can start security work; the rest appear
 # once security mode latches on (keeps the base tool list small for weak local models).
-SECURITY_ENTRY = {"scan_code", "scan_web", "security_scope", "ask_security", "pentest", "stop_pentest", "pentest_status"}
+SECURITY_ENTRY = {"scan_code", "scan_web", "security_scope", "ask_security", "pentest",
+                  "stop_pentest", "pentest_status", "hermes", "ask_agent", "list_agents"}
 _SECURITY_INTENT = __import__("re").compile(
     r"(?i)(security|vulnerab|cve-?\d|exploit|pentest|penetration test|owasp|mitre|att&ck|"
     r"malware|ransomware|phish|threat intel|attack surface|\bnmap\b|nuclei|port scan|kerbero|"
-    r"sql ?injection|\bxss\b|\bssrf\b|\bidor\b|hardening|\bharden\b|audit the|"
+    r"sql ?injection|\bxss\b|\bssrf\b|\bidor\b|hardening|\bharden\b|audit the|\bhermes\b|"
     r"scan (my|the|this|for)|knowledge base|learn now|teach jarvis|ask security)")
 
 

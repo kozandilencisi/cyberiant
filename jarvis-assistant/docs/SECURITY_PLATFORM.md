@@ -215,14 +215,66 @@ an engine would work against any target, not just the lab. JARVIS finds and vali
 weaknesses and explains how they'd be exploited and fixed; for a specific exploit you want to
 run yourself in your lab, it can guide you step by step.
 
+## HERMES — the specialist-agent team
+
+HERMES turns the one security brain into a **team of ten specialists**. Each agent is the
+same local model wearing a role persona, with its tools narrowed to just that specialist's
+job. A router sends your request to the right agent, and agents can hand a sub-task to a
+teammate.
+
+| Agent (`key`) | Does |
+|---|---|
+| Security Analyst (`analyst`) | Reviews code and triages findings: severity, false positives, fixes, reports |
+| Penetration Tester (`pentest`) | Authorized, non-exploitative lab assessments (recon → scan → validate) |
+| Vulnerability Researcher (`vulnresearch`) | CVEs, advisories, exploitation status, affected versions, fixes |
+| SOC Analyst (`soc`) | Triages alerts/findings, correlates with current intel, prioritises response |
+| Threat Intelligence Analyst (`threatintel`) | Follows public feeds; ties breaches/exploited CVEs to you |
+| Malware Analyst (`malware`) | **Static-only** file triage: hashes, type, strings, indicators |
+| Network Security Engineer (`netsec`) | Ports/services, TLS, HTTP headers, DNS posture of authorized hosts |
+| Digital Forensics Analyst (`forensics`) | **Read-only** investigation of local files, logs and timelines |
+| Security Automation Engineer (`automation`) | Writes/runs scripts and routines (sandboxed, approval-gated) |
+| Security Researcher (`research`) | Open-ended web/doc research and cited briefings |
+
+**How to use it:** just talk to JARVIS — "ask the pentest agent to assess 192.168.56.101",
+"have the malware agent triage C:\quarantine\sample.bin", "let HERMES handle this". Or from
+a terminal: `jarvis hermes list`, and `jarvis hermes ask malware "triage C:\…\sample.bin"`.
+
+**Why this is safe (it adds no new power):** a role is only the model with a *smaller* set of
+the existing tools. Every tool it calls still goes through the same permission policy, the
+same approval prompts, the shell blocklist, the path sandbox and the audit log — so an agent
+can never do more than its tools allow, and HIGH-risk steps still ask you first. Scope is
+only ever narrowed, never widened (a locked-down device stays locked down), and routing just
+picks a specialist — it can't grant anything. Delegation is depth-capped so agents can't loop.
+
+**Malware triage is static-only.** `analyze_file_static` reads a suspicious file and reports
+hashes (MD5/SHA-1/SHA-256), file type, entropy (a packing hint), PE/ELF metadata, embedded
+strings and indicators (URLs, IPs, suspicious API names). It **never executes, unpacks-by-
+running or launches** the sample; its output is treated as untrusted data so planted strings
+can't act as instructions. For dynamic analysis, use an isolated sandbox you control.
+
+## Power mode — how much runs without asking
+
+`jarvis power <mode>` sets how much JARVIS does before asking:
+
+| Mode | Auto-runs without asking | Still always asks |
+|---|---|---|
+| `safe` | read-only (SAFE) actions only | everything else |
+| `careful` (default) | + harmless side effects (open an app, set a timer, remember a fact) | MEDIUM and HIGH |
+| `balanced` | + MEDIUM actions (write files, type keys, close apps) | **HIGH-risk** (shell, delete, pentest, installs, power-off) |
+
+No mode ever disables the HIGH-risk approval gate, the shell blocklist, the path sandbox or
+the audit log. `jarvis power show` prints the current mode. (It just sets
+`permissions.auto_approve` in your `config.toml`.)
+
 ## The security toolkit appears when you need it
 
-The platform adds ~28 tools. Exposing all of them to a small local model every turn hurts
+The platform adds ~40 tools. Exposing all of them to a small local model every turn hurts
 its tool-calling, so by default (`[security] tools = "auto"`) JARVIS shows the full toolkit
 only once you start security work — detected from your request ("scan…", "any CVEs…",
-"harden…") and then kept available for the rest of the session. A few entry tools
-(`scan_code`, `scan_web`, `security_scope`, `ask_security`) are always available to start.
-Set `tools = "always"` to always expose them, or `"off"` to hide them entirely.
+"harden…", "ask the … agent…") and then kept available for the rest of the session. A few
+entry tools (`scan_code`, `scan_web`, `security_scope`, `ask_security`, `hermes`,
+`ask_agent`, `list_agents`) are always available to start. Set `tools = "always"` to always
+expose them, or `"off"` to hide them (and HERMES) entirely.
 
 ## Scope and limits
 

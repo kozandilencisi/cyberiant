@@ -98,4 +98,12 @@ def build(cfg: Config | None = None, *, approver: Approver | None = None,
     agent = Agent(cfg, llm, reg, executor, memory, bus)
     ctx.say = lambda text: bus.emit("notice", text=text)
     ctx.run_steps = lambda goal, steps: agent._run_plan(goal, steps, "")
+    # HERMES: the specialist cyber-agent team (scoped roles over this same agent/executor).
+    from .hermes.orchestrator import Hermes
+    from .hermes.roles import validate_roles
+    missing = validate_roles(reg)
+    if missing:
+        log(f"[hermes] roles reference unknown tools (ignored): {', '.join(sorted(missing))}")
+    ctx.hermes = Hermes(agent, max_depth=int(cfg.get("hermes.max_depth", 2)),
+                        say=ctx.say)
     return Jarvis(cfg, bus, llm, memory, reg, policy, executor, agent, scheduler, switch, mcp_clients)

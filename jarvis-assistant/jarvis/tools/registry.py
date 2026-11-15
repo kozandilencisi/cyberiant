@@ -272,6 +272,7 @@ BUILTIN_MODULES = [
     "jarvis.tools.integrations",
     "jarvis.tools.automation",
     "jarvis.tools.security",
+    "jarvis.tools.hermes_tools",
 ]
 
 

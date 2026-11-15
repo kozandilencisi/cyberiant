@@ -104,6 +104,14 @@ def main(argv: list[str] | None = None) -> int:
     sv = sub.add_parser("service", help="start JARVIS automatically at sign-in and keep it running")
     sv.add_argument("action", choices=["install", "uninstall", "start", "stop", "status"])
     sub.add_parser("supervise", help=argparse.SUPPRESS)
+    pw = sub.add_parser("power", help="how much runs without asking (safe | careful | balanced)")
+    pw.add_argument("mode", nargs="?", choices=["show", "safe", "careful", "balanced"],
+                    default="show", help="default: show the current mode")
+    hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
+    hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
+    hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
+    hm.add_argument("task", nargs="*", help="the task text for `ask`")
+    hm.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     args = parser.parse_args(argv)
     cmd = args.cmd or "run"
 
@@ -143,6 +151,31 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "devices":
         from .voice.audio import list_devices
         print(list_devices())
+        return 0
+    if cmd == "power":
+        from .config import POWER_MODES, apply_power_mode, current_power_mode
+        cfg = _cfg(args)
+        if args.mode == "show":
+            cur = current_power_mode(cfg)
+            print(f"Power mode: {cur} (permissions.auto_approve = "
+                  f"\"{cfg.get('permissions.auto_approve')}\")")
+            for name, preset in POWER_MODES.items():
+                mark = " <- active" if name == cur else ""
+                print(f"  {name:9} auto-approve up to {preset['auto_approve']:7}{mark}")
+            print("HIGH-risk actions always ask, in every mode.")
+            return 0
+        cfg.ensure_dirs()
+        print(apply_power_mode(cfg, args.mode))
+        return 0
+    if cmd == "hermes" and args.action == "list":
+        from .hermes.orchestrator import Hermes
+        from .tools.registry import load_builtin_tools
+        load_builtin_tools()
+        print("HERMES cybersecurity specialist agents:\n")
+        for role in Hermes.roster():
+            print(f"  {role.key:13} {role.name}\n                {role.summary}")
+        print("\nUse:  jarvis hermes ask <agent> \"<task>\"   or just talk to JARVIS "
+              "(\"ask the pentest agent to …\").")
         return 0
     if cmd == "bench":
         from . import bench
@@ -184,6 +217,16 @@ def main(argv: list[str] | None = None) -> int:
         from .permissions import ApproveAllApprover
         jv = build(cfg, approver=ApproveAllApprover() if args.yes else None)
         answer = jv.agent.ask(" ".join(args.text))
+        print(answer)
+        jv.agent.drain(60)
+        return 0
+    if cmd == "hermes":   # action == "ask"
+        if not args.agent or not args.task:
+            print('Usage: jarvis hermes ask <agent> "<task>"   (see: jarvis hermes list)')
+            return 2
+        from .permissions import ApproveAllApprover
+        jv = build(cfg, approver=ApproveAllApprover() if args.yes else None)
+        answer = jv.executor.ctx.hermes.ask(args.agent, " ".join(args.task))
         print(answer)
         jv.agent.drain(60)
         return 0
