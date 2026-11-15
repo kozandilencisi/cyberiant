@@ -35,6 +35,9 @@ from ..logs import log
 
 # Trust levels: how much to rely on a source.
 TRUST = {"official": 3, "trusted": 2, "community": 1, "unverified": 0, "experience": 2}
+# Only these structured, authoritative source types may be auto-verified by CVE corroboration
+# (so two sibling user-ingested docs can't self-promote each other into the training set).
+_AUTHORITATIVE_TYPES = frozenset({"cve", "advisory"})
 _WORD = re.compile(r"[a-z0-9][a-z0-9+.#-]{1,}", re.I)
 
 
@@ -182,8 +185,10 @@ class KnowledgeBase:
                 if self._near_duplicate(vec, near_dup):
                     skipped += 1
                     continue
-            # Corroboration: this CVE already covered by another trusted source => verified.
-            if cves and TRUST.get(doc.trust, 0) >= 2:
+            # Corroboration: an authoritative (CVE/advisory) item whose CVE is independently
+            # covered by another trusted source => verified. User-ingested docs are NOT
+            # auto-verifiable this way, so attacker-authored files can't self-promote.
+            if cves and TRUST.get(doc.trust, 0) >= 2 and doc.source_type in _AUTHORITATIVE_TYPES:
                 verified = 1 if self._corroborated(cves, doc.source) else 0
             # Curated, version-controlled pack may assert verified explicitly (reviewed, not scraped).
             if doc.verified is not None:
@@ -204,7 +209,7 @@ class KnowledgeBase:
                             if pat:
                                 self.conn.execute(
                                     "UPDATE knowledge SET verified=1 WHERE trust >= 2 AND verified=0 "
-                                    "AND cves LIKE ?", (pat,))
+                                    "AND source_type IN ('cve','advisory') AND cves LIKE ?", (pat,))
                 except sqlite3.IntegrityError:
                     skipped += 1
         self._log("ingest", f"added={added} skipped={skipped}")

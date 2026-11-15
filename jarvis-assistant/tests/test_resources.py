@@ -129,6 +129,16 @@ def test_targz_reader_strips_topdir_and_refuses_traversal_git_code():
     assert not any(".." in rel for rel in rels)                 # traversal refused
 
 
+def test_targz_reader_stops_at_member_cap(monkeypatch):
+    """Decompression-bomb guard: iteration stops at the member-count ceiling."""
+    members = {f"repo-master/f{i}.md": b"content long enough to be indexed by the reader here"
+               for i in range(8)}
+    data = _targz(members)
+    monkeypatch.setattr(R, "_MAX_MEMBERS", 3)
+    pairs = R._read_targz_members(data)
+    assert len(pairs) <= 3            # bailed out early instead of walking all 8
+
+
 # ------------------------------------------------------------------ tool wrapper
 def test_learn_from_resource_tool_rejects_bad_target(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))

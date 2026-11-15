@@ -300,7 +300,10 @@ def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
     rest of the file. Inserts the section/key if absent. Only handles a top-level table and a
     quoted-string scalar — enough for the simple settings JARVIS writes."""
     import re
-    literal = f'{key} = "{value}"'
+    if any(ord(c) < 0x20 or ord(c) == 0x7f for c in value):
+        raise ConfigError(f"refusing to write a control character into config value for {key!r}")
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')   # valid TOML basic-string escaping
+    literal = f'{key} = "{escaped}"'
     lines = content.splitlines()
     # locate the [section] header and the extent of its body (until the next top-level header)
     start = None

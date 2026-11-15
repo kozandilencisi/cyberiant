@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -39,6 +40,9 @@ _TEXT_SUFFIXES = (".md", ".txt")
 _MAX_FILE_BYTES = 1_000_000
 _MAX_FILES = 300
 _MAX_ARCHIVE_BYTES = 80_000_000
+_MAX_UNPACKED_BYTES = 300_000_000    # cumulative decompressed bytes we will walk through
+_MAX_MEMBERS = 50_000                # tar members we will iterate (bomb guard)
+_UNPACK_TIME_BUDGET = 120            # seconds to spend reading an archive
 _CLONE_TIMEOUT = 180
 
 # Curated external learning resources, pulled on demand only. All community-trust (untrusted).
@@ -151,9 +155,17 @@ def _read_targz_members(data: bytes) -> list[tuple[str, str]]:
     """Read .md/.txt members of a gzip tarball IN MEMORY. Strips the top-level
     ``<repo>-<branch>/`` component and refuses absolute paths, ``..`` traversal and .git/."""
     pairs: list[tuple[str, str]] = []
+    seen_members = 0
+    unpacked = 0
+    deadline = time.monotonic() + _UNPACK_TIME_BUDGET
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
         for member in tf:
-            if len(pairs) >= _MAX_FILES:
+            # Bounds against a decompression bomb: stop after too many members, too many
+            # cumulative decompressed bytes, or too much wall-clock time.
+            seen_members += 1
+            unpacked += max(member.size, 0)
+            if (len(pairs) >= _MAX_FILES or seen_members > _MAX_MEMBERS
+                    or unpacked > _MAX_UNPACKED_BYTES or time.monotonic() > deadline):
                 break
             if not member.isreg() or member.size > _MAX_FILE_BYTES:
                 continue

@@ -226,6 +226,7 @@ def test_hermes_tools_registered_with_expected_risk(tmp_path):
     assert reg.get("list_agents").risk.name == "SAFE"
     for n in ("ask_agent", "hermes", "delegate_to"):
         assert reg.get(n).risk.name == "LOW"
+        assert reg.get(n).taints is True        # a specialist's relayed answer is fenced untrusted
     afs = reg.get("analyze_file_static")
     assert afs.risk.name == "SAFE" and afs.taints is True
     from jarvis.tools.context import SECURITY_ENTRY
@@ -259,6 +260,18 @@ def test_set_toml_scalar_preserves_comments_and_siblings():
     # inserts the section when missing
     out2 = _set_toml_scalar('[llm]\nmodel = "m"\n', "permissions", "auto_approve", "safe")
     assert "[permissions]" in out2 and 'auto_approve = "safe"' in out2
+
+
+def test_set_toml_scalar_escapes_and_rejects_unsafe_values():
+    """The helper must not corrupt a config or inject a line if ever reused with a hostile value."""
+    from jarvis.config import ConfigError, _set_toml_scalar
+    src = '[s]\nk = "x"\n'
+    out = _set_toml_scalar(src, "s", "k", 'a"b\\c')      # quote + backslash are escaped, not raw
+    assert 'k = "a\\"b\\\\c"' in out
+    import tomllib
+    assert tomllib.loads(out)["s"]["k"] == 'a"b\\c'       # round-trips to the exact value
+    with pytest.raises(ConfigError):                      # control chars / newlines refused
+        _set_toml_scalar(src, "s", "k", "line1\ninjected = true")
 
 
 def test_balanced_mode_still_asks_for_high_risk(tmp_path):

@@ -40,7 +40,7 @@ def list_agents(ctx: ToolContext) -> str:
 
 @tool("Delegate a task to a specific HERMES specialist agent (see list_agents for names). "
       "Use for focused security work: the agent uses its own scoped tools and reports back.",
-      risk=Risk.LOW, group="security",
+      risk=Risk.LOW, taints=True, group="security",
       params={"agent": "agent key or name, e.g. 'pentest', 'malware', 'threatintel'",
               "task": "what the specialist should do"},
       describe=lambda a: f"Ask the HERMES {a.get('agent','?')} agent to: {a.get('task','')[:200]}")
@@ -50,7 +50,7 @@ def ask_agent(ctx: ToolContext, agent: str, task: str) -> str:
 
 @tool("Hand a security request to HERMES, which routes it to the right specialist agent "
       "automatically. Use when the user asks HERMES to handle something and you are unsure "
-      "which specialist fits.", risk=Risk.LOW, group="security",
+      "which specialist fits.", risk=Risk.LOW, taints=True, group="security",
       params={"task": "the security task or question to handle"},
       describe=lambda a: f"Let HERMES route and handle: {a.get('task','')[:200]}")
 def hermes(ctx: ToolContext, task: str) -> str:
@@ -58,7 +58,8 @@ def hermes(ctx: ToolContext, task: str) -> str:
 
 
 @tool("Delegate a sub-task to another HERMES specialist agent when it is outside your "
-      "expertise. Only use this from within a specialist role.", risk=Risk.LOW, group="security",
+      "expertise. Only use this from within a specialist role.", risk=Risk.LOW, taints=True,
+      group="security",
       params={"agent": "agent key or name to delegate to", "task": "the sub-task"},
       describe=lambda a: f"Delegate to HERMES {a.get('agent','?')}: {a.get('task','')[:200]}")
 def delegate_to(ctx: ToolContext, agent: str, task: str) -> str:

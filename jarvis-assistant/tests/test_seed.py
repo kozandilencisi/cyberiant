@@ -89,6 +89,24 @@ def test_docs_from_tree_skips_symlinks_and_oversize(tmp_path):
         assert not any("secret" in doc.text for doc in docs)
 
 
+def test_user_docs_cannot_self_promote_to_verified(tmp_path):
+    """Review I2: two sibling user-ingested docs citing the same CVE must NOT corroborate each
+    other into `verified` (only authoritative cve/advisory types can), so attacker-authored
+    files can never reach the fine-tuning set. Official cve+advisory still corroborate."""
+    kb = _kb(tmp_path)
+    kb.ingest([Doc(text="Our internal note mentions CVE-2021-44228 with lots of extra detail here.",
+                   source="folder/a.md", source_type="doc", trust="trusted"),
+               Doc(text="Another internal note also about CVE-2021-44228 and its exploitation path.",
+                   source="folder/b.md", source_type="doc", trust="trusted")])
+    assert kb.stats()["verified"] == 0          # user docs never self-verify
+    # the legitimate official path still works (two authoritative sources corroborate)
+    kb.ingest([Doc(text="NVD: CVE-2021-44228 Log4Shell remote code execution in log4j.",
+                   source="NVD", source_type="cve", trust="official", cves=["CVE-2021-44228"]),
+               Doc(text="Advisory: CVE-2021-44228 affects log4j; patch immediately.",
+                   source="vendor", source_type="advisory", trust="official", cves=["CVE-2021-44228"])])
+    assert kb.stats()["verified"] >= 1
+
+
 def test_repo_references_are_trusted_not_verified(tmp_path):
     """Repo skill references boost retrieval but are only `trusted` — they must NOT be marked
     verified, so they can't silently enter the fine-tuning set."""
