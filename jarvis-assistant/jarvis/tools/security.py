@@ -264,3 +264,88 @@ def scan_network(ctx: ToolContext, host: str, ports: str = "") -> dict:
                      active=True, triage=True, progress=say)
     return {k: res[k] for k in ("summary", "total", "counts", "tools_run",
                                 "skipped_not_installed", "top", "attack_chains", "seconds", "scan_id")}
+
+
+# --------------------------------------------------------------- threat intelligence
+def _threat(ctx: ToolContext):
+    if "threat" not in _STATE:
+        ctx.cfg.ensure_dirs()
+        from ..security.threatintel import ThreatIntel
+        _STATE["threat"] = ThreatIntel(ctx.cfg.security_db, ctx.cfg.threat_feeds_path)
+    return _STATE["threat"]
+
+
+@tool("Pull the latest items from the threat-intelligence feeds (security news, breach and "
+      "ransomware reports, advisories) so JARVIS has current context.", risk=Risk.LOW,
+      group="security", describe=lambda a: "Refresh threat-intelligence feeds")
+def threat_intel_refresh(ctx: ToolContext) -> dict:
+    say = ctx.say or (lambda _s: None)
+    say("Pulling threat-intelligence feeds…")
+    res = _threat(ctx).refresh()
+    res["note"] = "Ask 'what's trending in security' or 'any news on CVE-…'."
+    return res
+
+
+@tool("Show the latest threat-intelligence items. Optionally filter by keyword, by CVE, by "
+      "category (news/breaches/advisories/ransomware/research) or to the last N days.",
+      risk=Risk.SAFE, taints=True, group="security", params={
+          "limit": "how many items (default 15)", "query": "optional keyword to match",
+          "cve": "optional CVE id to match", "category": "optional category",
+          "since_days": "optional: only items from the last N days"})
+def threat_intel_latest(ctx: ToolContext, limit: int = 15, query: str = "", cve: str = "",
+                        category: str = "", since_days: int = 0) -> dict:
+    ti = _threat(ctx)
+    items = ti.latest(limit=limit, query=query, cve=cve, category=category, since_days=since_days)
+    if not items:
+        return {"items": [], "note": "No matching items. Run threat_intel_refresh first, or widen the filter.",
+                "stats": ti.stats()}
+    return {"items": [{"feed": i["feed"], "title": i["title"], "published": i["published_iso"][:10],
+                       "cves": i["cves"], "link": i["link"], "category": i["category"]} for i in items],
+            "stats": ti.stats()}
+
+
+@tool("Find recent threat-intelligence / news items that mention a specific CVE.",
+      risk=Risk.SAFE, taints=True, group="security", params={"cve": "the CVE id"})
+def threat_intel_for_cve(ctx: ToolContext, cve: str) -> dict:
+    items = _threat(ctx).latest(limit=20, cve=cve.strip())
+    return {"cve": cve.strip().upper(), "mentions": len(items),
+            "items": [{"feed": i["feed"], "title": i["title"], "published": i["published_iso"][:10],
+                       "link": i["link"]} for i in items],
+            "note": "If this CVE affects your systems, its public discussion raises the priority."}
+
+
+@tool("Cross-reference your stored security findings with current threat intelligence: which "
+      "of your findings' CVEs are being discussed in the news right now.", risk=Risk.SAFE,
+      taints=True, group="security")
+def findings_in_the_news(ctx: ToolContext) -> dict:
+    findings = _store(ctx).list(limit=1000)
+    hits = _threat(ctx).correlate_findings(findings)
+    return {"matches": len(hits), "items": hits[:25],
+            "note": "These findings reference CVEs currently in the security news — prioritize them."}
+
+
+@tool("List the threat-intelligence feeds JARVIS follows.", risk=Risk.SAFE, group="security")
+def threat_feeds(ctx: ToolContext) -> dict:
+    feeds = _threat(ctx).feeds()
+    return {"feeds": [f.to_dict() for f in feeds],
+            "note": "Add one with add_threat_feed (an RSS/Atom URL). X/Twitter can't be followed "
+                    "directly (it needs login and forbids scraping); use a source's RSS feed."}
+
+
+@tool("Add a threat-intelligence RSS/Atom feed to follow. Use the source's feed URL (not an "
+      "X/Twitter page, which can't be scraped).", risk=Risk.LOW, group="security", params={
+          "name": "a short name for the feed", "url": "the RSS/Atom feed URL (https)",
+          "category": "news | breaches | advisories | ransomware | research"},
+      describe=lambda a: f"Follow threat feed {a.get('name')} ({a.get('url')})")
+def add_threat_feed(ctx: ToolContext, name: str, url: str, category: str = "news") -> str:
+    try:
+        feed = _threat(ctx).add_feed(name, url, category)
+    except (ValueError, RuntimeError) as exc:
+        raise ToolError(str(exc)) from None
+    return f"Now following {feed.name} ({feed.url}). Run threat_intel_refresh to pull it."
+
+
+@tool("Stop following a threat-intelligence feed (by its name or URL).", risk=Risk.LOW, group="security")
+def remove_threat_feed(ctx: ToolContext, name_or_url: str) -> str:
+    return "Removed." if _threat(ctx).remove_feed(name_or_url.strip()) else \
+        "No custom feed by that name/URL (built-in feeds can't be removed, only added to)."

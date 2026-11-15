@@ -370,7 +370,7 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 198 automated tests (194 offline + live web/intel): tools, permissions and the
+* 216 automated tests (206 offline + live web/intel feeds): tools, permissions and the
   prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
   and the 3D interface in Chromium, voice, error recovery and start-up paths, and remote
   access (Tailscale, Cloudflare Access login checks with real RSA signatures, the

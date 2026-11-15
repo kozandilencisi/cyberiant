@@ -119,6 +119,41 @@ Example: "authorize the host app.myclient.com (authorized by AcmeVDP), then do a
 assessment" → passive. "now run an active network scan on it" → asks, then runs nmap/nuclei
 if installed.
 
+## Threat-intelligence feeds (keeping JARVIS current)
+
+JARVIS follows public security feeds so its security brain has current context — what is
+being exploited, leaked and patched right now. This is a **living reference it reads**, not
+model retraining.
+
+**Why RSS, not X/Twitter:** you can't make JARVIS "follow" an X account — X needs a login
+and its terms forbid scraping. Almost every such source also publishes an **RSS feed**,
+which is the reliable, permitted way to follow it. The account you pointed at
+(The Dark Web Informer) publishes `darkwebinformer.com/rss/`, which JARVIS follows by default.
+
+**Default feeds:** The Dark Web Informer (breaches/leaks), BleepingComputer, Krebs on
+Security, SANS Internet Storm Center (advisories), The Hacker News. Add your own with any
+RSS/Atom URL.
+
+What it does:
+- Pulls items, extracts any **CVE** ids mentioned, and stores them.
+- **Cross-references your findings**: "one of your findings' CVEs is trending in the news."
+- Feeds are fetched SSRF-guarded (no internal addresses, https only); feed content is
+  treated as untrusted (the tools that return it taint the turn).
+
+What you can say:
+
+| Intent | Example |
+|---|---|
+| Pull the feeds now | "refresh threat intelligence" |
+| See what's current | "what's trending in security", "any ransomware news this week" |
+| News on a CVE | "any news on CVE-2026-1234" |
+| Tie it to your scan | "are any of my findings in the news?" |
+| Follow a new source | "follow the RSS feed https://… as a threat feed" |
+| List sources | "what threat feeds do you follow?" |
+
+To keep it fresh automatically, ask JARVIS to refresh it on a schedule (e.g. a routine or a
+recurring reminder every few hours); nothing refreshes on its own until you set that up.
+
 ## Scope and limits
 
 - Code/dependency analysis is read-only. Network scanning is scope-gated; active

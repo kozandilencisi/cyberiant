@@ -258,6 +258,10 @@ class Config:
     def scope_path(self) -> Path:
         return self.home / "security-scope.json"
 
+    @property
+    def threat_feeds_path(self) -> Path:
+        return self.home / "threat-feeds.json"
+
     def ensure_dirs(self) -> None:
         for d in (self.home, self.models_dir, self.plugins_dir, self.home / "screenshots"):
             d.mkdir(parents=True, exist_ok=True)
