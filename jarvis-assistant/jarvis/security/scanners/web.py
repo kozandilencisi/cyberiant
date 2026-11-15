@@ -127,14 +127,15 @@ class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def check_http_headers(host: str, timeout: float = 12) -> list[Finding]:
-    if _resolves_private(host):
+def check_http_headers(host: str, timeout: float = 12, allow_private: bool = False) -> list[Finding]:
+    if not allow_private and _resolves_private(host):
         return [Finding(title=f"{host} resolves to a private/internal address", scanner="http",
                         severity=Severity.INFO, target=host, category="http", location=host,
                         confidence="high", description="Skipped HTTP checks: the host points at an "
-                        "internal address, which is outside normal external assessment.",
-                        recommendation="Scan internal hosts only from inside that network, deliberately.")]
-    url = f"https://{host}/"
+                        "internal address. Pass allow_private=True for an authorized lab target.",
+                        recommendation="Scan internal hosts only deliberately, in an authorized lab.")]
+    scheme = "https"
+    url = f"{scheme}://{host}/"
     req = urllib.request.Request(url, method="GET", headers={"User-Agent": "JARVIS-security-assessment"})
     opener = urllib.request.build_opener(_SameHostRedirect(host))
     try:

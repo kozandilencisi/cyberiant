@@ -371,7 +371,7 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 236 automated tests (226 offline + live web/intel/RAG): tools, permissions and the
+* 251 automated tests (241 offline + live web/intel/RAG + real-tool pentest): tools, permissions and the
   prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
   and the 3D interface in Chromium, voice, error recovery and start-up paths, and remote
   access (Tailscale, Cloudflare Access login checks with real RSA signatures, the

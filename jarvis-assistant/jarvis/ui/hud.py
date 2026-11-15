@@ -29,7 +29,7 @@ STATIC_DIR = Path(__file__).with_name("static")
 _STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 _FORWARD = {"user", "token", "assistant", "state", "tool_start", "tool_end", "tool_denied",
             "approval_request", "approval_resolved", "plan", "plan_step", "memory", "reminder",
-            "notice", "speaking", "wake", "status", "audio"}
+            "notice", "speaking", "wake", "status", "audio", "pentest"}
 COOKIE = "__Host-jarvis_t"          # __Host-: Secure, this exact host only, no Domain
 MAX_FAILURES, FAILURE_WINDOW = 10, 300
 MAX_STREAMS = 8                  # open live-update streams per way in

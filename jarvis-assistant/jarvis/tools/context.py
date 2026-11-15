@@ -70,7 +70,7 @@ class ToolContext:
 
 # A few security tools stay visible so the model can start security work; the rest appear
 # once security mode latches on (keeps the base tool list small for weak local models).
-SECURITY_ENTRY = {"scan_code", "scan_web", "security_scope", "ask_security"}
+SECURITY_ENTRY = {"scan_code", "scan_web", "security_scope", "ask_security", "pentest", "stop_pentest", "pentest_status"}
 _SECURITY_INTENT = __import__("re").compile(
     r"(?i)(security|vulnerab|cve-?\d|exploit|pentest|penetration test|owasp|mitre|att&ck|"
     r"malware|ransomware|phish|threat intel|attack surface|\bnmap\b|nuclei|port scan|kerbero|"

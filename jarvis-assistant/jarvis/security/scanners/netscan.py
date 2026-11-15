@@ -203,3 +203,160 @@ def run_zap(host: str, target: str, timeout: float = 1800) -> list[Finding]:
 
 
 RUNNERS = {"nmap": run_nmap, "nuclei": run_nuclei, "nikto": run_nikto, "zap-baseline.py": run_zap}
+
+
+# --------------------------------------------------------------------- sqlmap (SQLi detect/validate)
+# Flags that would turn detection into exploitation (RCE, file/registry access, data dump) are
+# NEVER added by the adapter. It confirms injectability and the DBMS as controlled validation.
+_SQLMAP_FORBIDDEN = ("--os-shell", "--os-pwn", "--os-cmd", "--os-bof", "--file-read", "--file-write",
+                     "--file-dest", "--sql-shell", "--sql-query", "--priv-esc", "--reg-read",
+                     "--reg-add", "--reg-del", "--eval", "--dump", "--dump-all", "--passwords",
+                     "--crack")
+
+
+def parse_sqlmap(stdout: str, target: str, url: str) -> list[Finding]:
+    out = []
+    # Positive confirmation only: "is vulnerable" or "... is/appears to be ... injectable".
+    # (Avoids matching sqlmap's negative "... not injectable".)
+    if "is vulnerable" not in stdout and not re.search(
+            r"\b(is|appears to be)\b[^\n]{0,90}injectable", stdout):
+        return out
+    param = ""
+    m = re.search(r"parameter ['\"]?([A-Za-z0-9_\[\]]+)['\"]? (?:is|appears)", stdout)
+    if m:
+        param = m.group(1)
+    types = sorted(set(re.findall(r"Type:\s*([^\n]+)", stdout)))
+    dbms = ""
+    md = re.search(r"back-end DBMS:\s*([^\n]+)", stdout) or re.search(r"the back-end DBMS is ['\"]?([A-Za-z0-9 .]+)", stdout)
+    if md:
+        dbms = md.group(1).strip()
+    out.append(Finding(
+        title=f"SQL injection confirmed in '{param or 'a parameter'}'", scanner="sqlmap",
+        severity=Severity.CRITICAL, target=target, category="web", location=url,
+        cwe=["CWE-89"], attack=["T1190"], confidence="high",
+        description=f"sqlmap confirmed SQL injection in parameter '{param}'"
+                    + (f" (DBMS: {dbms})" if dbms else "") + ". Techniques: "
+                    + ("; ".join(types) if types else "detected") + ".",
+        recommendation="Use parameterized queries / prepared statements; validate and least-privilege "
+                       "the DB account. Do not build SQL by string concatenation.",
+        evidence=f"sqlmap: parameter '{param}' injectable" + (f"; DBMS {dbms}" if dbms else ""),
+        raw={"types": types, "dbms": dbms}))
+    return out
+
+
+def run_sqlmap(url: str, target: str, param: str = "", level: int = 1, risk: int = 1,
+               timeout: float = 900) -> list[Finding]:
+    """Detect/validate SQL injection with sqlmap in a controlled, non-destructive mode."""
+    import tempfile
+    level = max(1, min(int(level), 3))
+    risk = max(1, min(int(risk), 2))         # risk 3 adds OR-based tests that can modify data
+    out_dir = tempfile.mkdtemp(prefix="jarvis-sqlmap-")
+    cmd = [*_sqlmap(), "-u", url, "--batch", "--flush-session", "--disable-coloring",
+           f"--level={level}", f"--risk={risk}", "--technique=BEUST", "--output-dir", out_dir]
+    if param:
+        cmd += ["-p", param]
+    # Defense in depth: never let a forbidden (exploitation) flag through.
+    assert not any(f in cmd for f in _SQLMAP_FORBIDDEN)
+    rc, so, se = _run(cmd, timeout=timeout)
+    return parse_sqlmap(so + "\n" + se, target, url)
+
+
+def _sqlmap() -> list[str]:
+    """Resolve sqlmap as an argv prefix: the CLI if on PATH, else next to this interpreter,
+    else `python -m sqlmap`."""
+    import sys
+    from pathlib import Path
+    exe = shutil.which("sqlmap")
+    if exe:
+        return [exe]
+    local = Path(sys.executable).with_name("sqlmap")
+    if local.exists():
+        return [str(local)]
+    return [sys.executable, "-m", "sqlmap"]
+
+
+# --------------------------------------------------------------------- gobuster / ffuf (content discovery)
+# A small built-in wordlist so discovery works with no external file; a user wordlist can be passed.
+COMMON_PATHS = ["admin", "login", "backup", "config", "config.php", ".git", ".env", "api", "dashboard",
+                "uploads", "test", "dev", "old", "db", "sql", "phpmyadmin", "wp-admin", "robots.txt",
+                "server-status", "status", "debug", "console", "actuator", "swagger", "graphql",
+                ".htaccess", "backup.zip", "users", "private", "tmp", "logs"]
+
+
+def parse_gobuster(stdout: str, target: str, base_url: str) -> list[Finding]:
+    out = []
+    clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|\r", "", stdout)   # strip ANSI/CR progress noise
+    for m in re.finditer(r"(/\S+)\s+\(Status:\s*(\d+)\)", clean):
+        path, status = m.group(1), m.group(2)
+        sev = Severity.MEDIUM if any(k in path.lower() for k in
+              (".git", ".env", "backup", "config", "admin", "phpmyadmin", "sql")) else Severity.INFO
+        out.append(Finding(
+            title=f"Discovered path: {path} ({status})", scanner="gobuster", severity=sev,
+            target=target, category="web", location=base_url.rstrip("/") + path, attack=["T1595.003"],
+            description=f"Content discovery found {path} responding {status}. Review whether it should "
+                        "be publicly reachable.",
+            recommendation="Remove or protect exposed admin/backup/config/VCS paths.",
+            evidence=f"{path} -> HTTP {status}", confidence="high"))
+    return out
+
+
+def _write_wordlist(words: list[str]) -> str:
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="jarvis-wl-", suffix=".txt")
+    import os
+    with os.fdopen(fd, "w") as fh:
+        fh.write("\n".join(words))
+    return path
+
+
+def run_gobuster(url: str, target: str, wordlist: str = "", timeout: float = 600) -> list[Finding]:
+    import os
+    wl = wordlist if wordlist and os.path.isfile(wordlist) else _write_wordlist(COMMON_PATHS)
+    try:
+        rc, so, se = _run(["gobuster", "dir", "-u", url, "-w", wl, "-q", "--no-color", "-t", "20"],
+                          timeout=timeout)
+    finally:
+        if not wordlist:
+            try:
+                os.unlink(wl)
+            except OSError:
+                pass
+    return parse_gobuster(so, target, url)
+
+
+def parse_ffuf(data: dict, target: str, base_url: str) -> list[Finding]:
+    out = []
+    for r in data.get("results", []):
+        path = "/" + str(r.get("input", {}).get("FUZZ", "")).lstrip("/")
+        status = r.get("status")
+        sev = Severity.MEDIUM if any(k in path.lower() for k in
+              (".git", ".env", "backup", "config", "admin")) else Severity.INFO
+        out.append(Finding(title=f"Discovered path: {path} ({status})", scanner="ffuf", severity=sev,
+            target=target, category="web", location=r.get("url", base_url), attack=["T1595.003"],
+            description=f"ffuf found {path} responding {status}.",
+            recommendation="Remove or protect exposed sensitive paths.",
+            evidence=f"{path} -> HTTP {status}", confidence="high"))
+    return out
+
+
+def run_ffuf(url: str, target: str, wordlist: str = "", timeout: float = 600) -> list[Finding]:
+    import json as _json
+    import os
+    import tempfile
+    wl = wordlist if wordlist and os.path.isfile(wordlist) else _write_wordlist(COMMON_PATHS)
+    fuzz_url = url.rstrip("/") + "/FUZZ"
+    out_json = tempfile.mktemp(suffix=".json")
+    try:
+        _run(["ffuf", "-u", fuzz_url, "-w", wl, "-of", "json", "-o", out_json, "-mc",
+              "200,204,301,302,307,401,403", "-s"], timeout=timeout)
+        data = _json.loads(open(out_json).read() or "{}")
+    except (OSError, ValueError):
+        data = {}
+    finally:
+        for p in (out_json, wl if not wordlist else None):
+            if p:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+    return parse_ffuf(data, target, url)

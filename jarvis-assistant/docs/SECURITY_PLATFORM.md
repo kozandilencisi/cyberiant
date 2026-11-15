@@ -177,6 +177,44 @@ What you can say:
 To keep it fresh automatically, ask JARVIS to refresh it on a schedule (e.g. a routine or a
 recurring reminder every few hours); nothing refreshes on its own until you set that up.
 
+## Penetration testing (authorized lab targets)
+
+JARVIS can run a real, autonomous **assessment** against a target you own or are explicitly
+authorized to test — your lab VMs (DVWA, OWASP Juice Shop, Metasploitable), your own hosts.
+It executes real tools, interprets their output, and chains them itself; it **validates**
+weaknesses but does **not exploit** them.
+
+What "pentest my lab box" does: nmap recon (ports/services/versions) → enumerate → run the
+right scanners on each web service (gobuster/ffuf content discovery, nuclei templates, nikto,
+and **sqlmap in detection mode** to confirm SQL injection and the DBMS) → host checks
+(TLS/HTTP headers/DNS) → correlate → AI attack-path analysis → a professional report with
+evidence and every command it ran. Say **"stop"** (or press Stop) to halt immediately.
+
+Natural commands: "authorize the host 192.168.56.101, authorized by me (my lab)", then
+"run an authorized penetration test on 192.168.56.101", "test http://lab/app?id=1 for SQL
+injection", "discover hidden paths on http://lab", "show the pentest dashboard", "stop",
+"write a pentest report".
+
+Guardrails:
+- **Authorized scope only** — the target must be in your scanning scope first; the run is
+  HIGH-risk so JARVIS asks before sending any scan traffic; every command is logged to the
+  audit log; one word stops it.
+- **Validation, not exploitation.** sqlmap runs in detection mode — the adapter never adds
+  `--os-shell`, `--dump`, `--file-read/write` or other exploitation flags, and caps
+  `--level`/`--risk`. There is no shell, no data exfiltration, no credential attack.
+- **Set up an isolated lab.** Put your deliberately-vulnerable targets on an isolated host-
+  only network, separate from any production system, and only point JARVIS at them.
+  Quick targets: `docker run -p 8080:80 vulnerables/web-dvwa`, OWASP Juice Shop
+  (`docker run -p 3000:3000 bkimminich/juice-shop`), or a Metasploitable VM.
+
+**Deliberately not built:** autonomous exploitation (Metasploit shells), online brute-force
+(Hydra), password cracking (Hashcat/John), Active Directory attacks (Impacket/BloodHound)
+and wireless attacks. An AI that selects and fires exploits or cracks credentials on its own
+is exactly the uncontrolled exploitation an authorized-lab policy exists to prevent, and such
+an engine would work against any target, not just the lab. JARVIS finds and validates
+weaknesses and explains how they'd be exploited and fixed; for a specific exploit you want to
+run yourself in your lab, it can guide you step by step.
+
 ## The security toolkit appears when you need it
 
 The platform adds ~28 tools. Exposing all of them to a small local model every turn hurts

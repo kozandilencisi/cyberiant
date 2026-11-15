@@ -495,3 +495,125 @@ def evaluate_security_knowledge(ctx: ToolContext) -> dict:
             "avg_score": res["avg_score"], "possible_fabrications": res["fabrications"],
             "note": "Baseline score. After fine-tuning (docs/TRAINING.md), the candidate is "
                     "evaluated the same way and only adopted if it does not regress."}
+
+
+# --------------------------------------------------------------- penetration testing (authorized lab)
+def _pentester(ctx: ToolContext):
+    _activate(ctx)
+    if "pentester" not in _STATE:
+        from ..security.pentest import Pentester
+        from ..audit import AuditLog
+        pt = Pentester(_store(ctx), _intel(ctx), audit=AuditLog(ctx.cfg.audit_path))
+        # the HUD "stop" button and a spoken "stop" both emit notice_stop -> emergency stop
+        ctx.bus.subscribe(lambda kind, _d: pt.stop() if kind == "notice_stop" else None)
+        _STATE["pentester"] = pt
+    return _STATE["pentester"]
+
+
+@tool("Run an AUTHORISED penetration test against a lab target you own or are permitted to "
+      "assess: JARVIS does recon (nmap), enumerates services, runs the right scanners "
+      "(gobuster, nuclei, nikto, and sqlmap in detection mode), validates findings and "
+      "reports. It sends real scan traffic and does NOT exploit. Say 'stop' to halt it.",
+      risk=Risk.HIGH, taints=True, group="security", params={
+          "target": "an authorised host, IP or URL (must be in your scanning scope)"},
+      describe=lambda a: f"AUTHORISED penetration test of {a.get('target')} (sends scan traffic)")
+def pentest(ctx: ToolContext, target: str) -> dict:
+    scope = _scope(ctx)
+    host = target.split("//")[-1].split("/")[0].split(":")[0]
+    try:
+        scope.check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc) + " Authorise your lab target first, e.g. \"authorize the host "
+                        "192.168.56.101, authorized by me (my lab)\".") from None
+    pt = _pentester(ctx)
+    if pt.session and pt.session.status == "running":
+        raise ToolError("An assessment is already running. Say 'stop' first, or check its status.")
+    say = ctx.say or (lambda _s: None)
+    res = pt.run(target, ctx=ctx, progress=say, emit=ctx.bus.emit)
+    res["note"] = ("Real assessment complete. 'show the evidence' / 'write a pentest report'. "
+                   "JARVIS validated findings with the tools; it did not exploit anything.")
+    return {k: res[k] for k in ("status", "summary", "counts", "tools_run", "attack_paths",
+                                "top", "seconds", "scan_id", "note") if k in res}
+
+
+@tool("Validate SQL injection on an authorised URL with sqlmap (detection mode only — it "
+      "confirms the vulnerability and the database type; it never dumps data or runs "
+      "commands).", risk=Risk.HIGH, taints=True, group="security", params={
+          "url": "the authorised URL including the parameter, e.g. https://lab/app?id=1",
+          "param": "the parameter to test (optional; sqlmap auto-detects otherwise)"},
+      describe=lambda a: f"Test {a.get('url')} for SQL injection (sqlmap, detection only)")
+def test_sql_injection(ctx: ToolContext, url: str, param: str = "") -> dict:
+    scope = _scope(ctx)
+    host = url.split("//")[-1].split("/")[0].split(":")[0]
+    try:
+        scope.check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from None
+    from ..security.scanners import netscan
+    if not _pentester(ctx) or not netscan.shutil.which("sqlmap") and not __import__("pathlib").Path(
+            __import__("sys").executable).with_name("sqlmap").exists():
+        return {"ran": False, "note": "sqlmap is not installed. Install it (pip install sqlmap) and retry."}
+    say = ctx.say or (lambda _s: None)
+    say(f"Running sqlmap against {url} (detection mode)…")
+    findings = netscan.run_sqlmap(url, host, param=param)
+    _store(ctx).upsert(findings)
+    return {"confirmed": [f.title for f in findings] or "no SQL injection confirmed",
+            "findings": [{"severity": f.severity.label, "title": f.title, "evidence": f.evidence,
+                          "recommendation": f.recommendation} for f in findings],
+            "note": "Detection only — no data dumped, no shell. Use parameterized queries to fix."}
+
+
+@tool("Discover hidden paths/endpoints on an authorised web target (gobuster/ffuf content "
+      "discovery).", risk=Risk.MEDIUM, taints=True, group="security", params={
+          "url": "the authorised base URL", "wordlist": "optional path to a wordlist file"},
+      describe=lambda a: f"Content discovery on {a.get('url')}")
+def discover_content(ctx: ToolContext, url: str, wordlist: str = "") -> dict:
+    scope = _scope(ctx)
+    host = url.split("//")[-1].split("/")[0].split(":")[0]
+    try:
+        scope.check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from None
+    from ..security.scanners import netscan
+    tool_name = "gobuster" if netscan.shutil.which("gobuster") else ("ffuf" if netscan.shutil.which("ffuf") else "")
+    if not tool_name:
+        return {"ran": False, "note": "Install gobuster or ffuf for content discovery."}
+    say = ctx.say or (lambda _s: None)
+    say(f"Running {tool_name} on {url}…")
+    runner = netscan.run_gobuster if tool_name == "gobuster" else netscan.run_ffuf
+    findings = runner(url, host, wordlist=wordlist)
+    _store(ctx).upsert(findings)
+    return {"tool": tool_name, "found": [f.location for f in findings],
+            "notable": [f.title for f in findings if f.severity >= Severity.MEDIUM]}
+
+
+@tool("Show the live penetration-test dashboard: current target, phase, tool running, "
+      "commands executed, findings and progress.", risk=Risk.SAFE, group="security")
+def pentest_status(ctx: ToolContext) -> dict:
+    return _pentester(ctx).status()
+
+
+@tool("Emergency stop: halt the running penetration test immediately.", risk=Risk.SAFE,
+      group="security")
+def stop_pentest(ctx: ToolContext) -> str:
+    return _pentester(ctx).stop()
+
+
+@tool("Write a professional penetration-test report (HTML/PDF/CSV/JSON) from the findings.",
+      risk=Risk.LOW, group="security", params={"fmt": "html | pdf | csv | json (default html)"},
+      describe=lambda a: f"Write a {a.get('fmt', 'html')} pentest report")
+def pentest_report(ctx: ToolContext, fmt: str = "html") -> dict:
+    from ..security import reports
+    store = _store(ctx)
+    findings = store.list(limit=1000)
+    if not findings:
+        raise ToolError("No findings yet. Run a pentest first.")
+    pt = _STATE.get("pentester")
+    target = pt.session.target if pt and pt.session else "authorized targets"
+    meta = {"Assessment": "Authorized penetration test", "Target": target, "Findings": len(findings)}
+    try:
+        path = reports.write_report(findings, ctx.cfg.home / "reports", fmt, meta=meta,
+                                    title="JARVIS Penetration Test Report")
+    except (ValueError, RuntimeError) as exc:
+        raise ToolError(str(exc)) from None
+    return {"report": str(path), "findings": len(findings), "note": f"Saved to {path}."}
