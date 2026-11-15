@@ -12,6 +12,7 @@ server issues), OWASP ZAP (baseline passive scan via zap-cli/zap-baseline JSON).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -79,10 +80,15 @@ def parse_nmap_xml(xml_text: str, target: str) -> list[Finding]:
     return out
 
 
+_PORTS_RE = re.compile(r"^(?:[TU]:)?[0-9]{1,5}(?:-[0-9]{1,5})?(?:,(?:[TU]:)?[0-9]{1,5}(?:-[0-9]{1,5})?)*$")
+
+
 def run_nmap(host: str, target: str, ports: str = "", timeout: float = 1800) -> list[Finding]:
     cmd = ["nmap", "-sV", "-Pn", "--open", "-oX", "-"]
     if ports:
-        cmd += ["-p", ports]
+        if not _PORTS_RE.match(ports.strip()):
+            raise ValueError("invalid nmap port spec; use e.g. '80,443' or '1-1024'")
+        cmd += ["-p", ports.strip()]
     cmd.append(host)
     rc, out, err = _run(cmd, timeout=timeout)
     if not out.strip():

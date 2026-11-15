@@ -486,3 +486,55 @@ def test_osv_cache_key_is_path_safe(tmp_path, monkeypatch):
     # nothing written outside the cache dir
     assert not (tmp_path / "evil.json").exists()
     assert list((tmp_path / "cache").glob("osv_*.json"))
+
+
+def test_http_check_does_not_follow_cross_host_redirect(tmp_path):
+    """A scanned host that 302s elsewhere (e.g. to cloud metadata) must not be followed."""
+    import http.server
+    import socket
+    import threading
+    redirects = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            redirects.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    from jarvis.security.scanners import web
+    # point the check at our local server; it must analyze the 302 response, not chase the Location
+    orig = web.urllib.request.Request
+    # call the low-level opener path directly against our URL
+    req = web.urllib.request.Request(f"http://127.0.0.1:{port}/", headers={"User-Agent": "t"})
+    opener = web.urllib.request.build_opener(web._SameHostRedirect("127.0.0.1"))
+    # Refusing the redirect surfaces as HTTPError(302) (which the real check analyzes) — the
+    # point is the scanner never issues a request to the metadata IP in the Location header.
+    with pytest.raises(web.urllib.error.HTTPError) as ei:
+        opener.open(req, timeout=5)
+    srv.shutdown()
+    assert ei.value.code == 302
+    assert redirects == ["/"]                          # only the one request, never chased to metadata
+
+
+def test_resolves_private_blocks_internal_hosts():
+    from jarvis.security.scanners.web import _resolves_private
+    assert _resolves_private("127.0.0.1") and _resolves_private("localhost")
+    assert not _resolves_private("93.184.216.34")      # a public IP
+
+
+def test_nmap_port_spec_validated():
+    from jarvis.security.scanners import netscan
+    assert netscan._PORTS_RE.match("80,443") and netscan._PORTS_RE.match("1-1024")
+    assert netscan._PORTS_RE.match("T:80,U:53")
+    for bad in ("80; rm -rf", "$(x)", "80 443", "abc", ""):
+        assert not netscan._PORTS_RE.match(bad)
+    with pytest.raises(ValueError):
+        netscan.run_nmap("x.com", "x.com", ports="80; evil")   # rejected before any exec

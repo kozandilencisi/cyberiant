@@ -9,9 +9,11 @@ this as its always-available baseline.
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import socket
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from ..findings import Finding, Severity
@@ -99,11 +101,44 @@ def _cert_not_after(cert: dict, der: bytes):
     return None
 
 
+def _resolves_private(host: str) -> bool:
+    try:
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0].split("%")[0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
+                return True
+    except (socket.gaierror, ValueError, OSError):
+        return False
+    return False
+
+
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Only follow redirects that stay on the same host and don't point at a private/
+    loopback/link-local address. A scanned host is authorized but not trusted, so an
+    off-host or metadata-IP redirect (e.g. 169.254.169.254) must not be followed."""
+
+    def __init__(self, base_host: str):
+        self.base_host = base_host.lower()
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = (urllib.parse.urlparse(newurl).hostname or "").lower()
+        if target != self.base_host or _resolves_private(target):
+            return None             # stop; urllib returns the 3xx response for us to inspect
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def check_http_headers(host: str, timeout: float = 12) -> list[Finding]:
+    if _resolves_private(host):
+        return [Finding(title=f"{host} resolves to a private/internal address", scanner="http",
+                        severity=Severity.INFO, target=host, category="http", location=host,
+                        confidence="high", description="Skipped HTTP checks: the host points at an "
+                        "internal address, which is outside normal external assessment.",
+                        recommendation="Scan internal hosts only from inside that network, deliberately.")]
     url = f"https://{host}/"
     req = urllib.request.Request(url, method="GET", headers={"User-Agent": "JARVIS-security-assessment"})
+    opener = urllib.request.build_opener(_SameHostRedirect(host))
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             headers = {k.lower(): v for k, v in resp.headers.items()}
             set_cookies = resp.headers.get_all("Set-Cookie") or []
     except urllib.error.HTTPError as exc:
