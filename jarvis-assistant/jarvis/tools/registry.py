@@ -271,6 +271,7 @@ BUILTIN_MODULES = [
     "jarvis.tools.shell",
     "jarvis.tools.integrations",
     "jarvis.tools.automation",
+    "jarvis.tools.security",
 ]
 
 

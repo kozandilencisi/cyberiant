@@ -15,7 +15,11 @@ dependencies = ["psutil>=5.9", "python-docx>=1.1", "pypdf>=6.0"]
 voice = ["numpy>=1.26", "sounddevice>=0.4.7", "onnxruntime>=1.18", "faster-whisper>=1.1",
          "kokoro-onnx>=0.4"]
 gpu-stt = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
-dev = ["pytest>=8"]
+# Security-assessment platform. The built-in secret + OSV dependency scanners and the
+# intel feeds need nothing extra; fpdf2 adds PDF reports. External scanners (semgrep,
+# trivy, gitleaks, nmap, nuclei, ...) are separate programs, auto-detected when installed.
+security = ["fpdf2>=2.7"]
+dev = ["pytest>=8", "fpdf2>=2.7"]
 
 [project.scripts]
 jarvis = "jarvis.__main__:main"

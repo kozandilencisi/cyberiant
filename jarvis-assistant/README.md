@@ -50,6 +50,7 @@ optional, since CPU transcription is fine).
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
+| Security assessment (authorized code/dependency scanning) | ask: "authorize this folder, then scan it for vulnerabilities" ([docs](docs/SECURITY_PLATFORM.md)) |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |
 | Apple Watch key | `.\jarvis.cmd remote key-add watch` (`key-list`, `key-revoke`) |
@@ -394,6 +395,7 @@ reports PASS/FAIL for each item and writes `%USERPROFILE%\.jarvis\selftest.txt`.
 * [docs/MODEL_SELECTION.md](docs/MODEL_SELECTION.md): model comparison and VRAM budget
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, data flow, plugins, MCP
 * [docs/TESTING.md](docs/TESTING.md): what was tested, how, and the results
+* [docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md): the AI security-assessment platform (authorized testing)
 
 ## Troubleshooting
 

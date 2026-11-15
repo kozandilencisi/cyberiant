@@ -250,6 +250,14 @@ class Config:
     def audit_path(self) -> Path:
         return self.home / "audit.log"
 
+    @property
+    def security_db(self) -> Path:
+        return self.home / "security.db"
+
+    @property
+    def scope_path(self) -> Path:
+        return self.home / "security-scope.json"
+
     def ensure_dirs(self) -> None:
         for d in (self.home, self.models_dir, self.plugins_dir, self.home / "screenshots"):
             d.mkdir(parents=True, exist_ok=True)
