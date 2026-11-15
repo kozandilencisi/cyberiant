@@ -62,6 +62,19 @@ def _cosine(a, b) -> float:
 
 
 _CVE = re.compile(r"CVE-\d{4}-\d{4,19}", re.I)
+_VALID_CVE = re.compile(r"^CVE-\d{4}-\d{4,19}$", re.I)
+_FENCE = re.compile(r"<(/?)\s*(untrusted_content|reference_knowledge)", re.I)
+
+
+def _neutralize(text: str) -> str:
+    """Stop ingested text from forging the fence that wraps it as untrusted."""
+    return _FENCE.sub(r"&lt;\1\2", text or "")
+
+
+def _cve_pattern(cve: str) -> str | None:
+    """A LIKE pattern that matches a CVE id as an exact JSON-array member, not a substring,
+    and only for a well-formed id (so no % / _ wildcard abuse)."""
+    return f'%"{cve.upper()}"%' if _VALID_CVE.match(cve or "") else None
 
 
 def chunk_text(text: str, size: int = 900, overlap: int = 150) -> list[str]:
@@ -182,9 +195,11 @@ class KnowledgeBase:
                     added += 1
                     if verified and cves:   # corroborated: mark sibling trusted chunks verified too
                         for cve in cves:
-                            self.conn.execute(
-                                "UPDATE knowledge SET verified=1 WHERE trust >= 2 AND verified=0 "
-                                "AND cves LIKE ?", (f"%{cve}%",))
+                            pat = _cve_pattern(cve)
+                            if pat:
+                                self.conn.execute(
+                                    "UPDATE knowledge SET verified=1 WHERE trust >= 2 AND verified=0 "
+                                    "AND cves LIKE ?", (pat,))
                 except sqlite3.IntegrityError:
                     skipped += 1
         self._log("ingest", f"added={added} skipped={skipped}")
@@ -205,9 +220,12 @@ class KnowledgeBase:
     def _corroborated(self, cves: list[str], source: str) -> bool:
         with self._lock:
             for cve in cves:
+                pat = _cve_pattern(cve)
+                if not pat:
+                    continue
                 row = self.conn.execute(
                     "SELECT COUNT(DISTINCT source) n FROM knowledge WHERE cves LIKE ? AND trust >= 2 "
-                    "AND source != ?", (f"%{cve}%", source)).fetchone()
+                    "AND source != ?", (pat, source)).fetchone()
                 if row and row["n"] >= 1:
                     return True
         return False
@@ -257,8 +275,9 @@ class KnowledgeBase:
         lines = ["Relevant cybersecurity knowledge (reference only; verify before acting):"]
         for h in hits:
             tag = "VERIFIED" if h["verified"] else f"trust={h['trust']}"
-            src = h["title"] or h["source"]
-            lines.append(f"- [{src} · {tag}] {h['text'][:600]}" + (f"  ({h['url']})" if h["url"] else ""))
+            src = _neutralize(h["title"] or h["source"])[:120]
+            lines.append(f"- [{src} · {tag}] {_neutralize(h['text'][:600])}"
+                         + (f"  ({_neutralize(h['url'])})" if h["url"] else ""))
         return "\n".join(lines)
 
     # -------------------------------------------------- stats / housekeeping

@@ -65,33 +65,47 @@ def ingest_cve(kb: KnowledgeBase, intel, cve: str) -> dict:
                           cves=[cve], domain=_domain_of(text))])
 
 
-def ingest_file(kb: KnowledgeBase, path: Path, source: str = "", trust: str = "trusted") -> dict:
-    """Index a local text/markdown document (your notes, a reference). Text only."""
+def ingest_file(kb: KnowledgeBase, path: Path, source: str = "", trust: str = "trusted",
+                guard=None) -> dict:
+    """Index a local text/markdown document (your notes, a reference). Text only.
+
+    Never follows a symlink, and (when a PathGuard is given) re-checks the REAL resolved
+    path, so a file like ``notes.md`` symlinked to ``~/.ssh/id_rsa`` cannot be read in."""
     path = Path(path)
     try:
-        if path.suffix.lower() not in (".md", ".txt", ".rst", ".adoc") or path.stat().st_size > 1_000_000:
+        if path.is_symlink() or path.suffix.lower() not in (".md", ".txt", ".rst", ".adoc"):
             return {"added": 0, "skipped": 0}
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        real = path.resolve()
+        if real.is_symlink() or path.stat().st_size > 1_000_000:
+            return {"added": 0, "skipped": 0}
+        if guard is not None:
+            guard.check(real)                 # must be inside allowed roots and not a secret name
+        text = real.read_text(encoding="utf-8", errors="replace")
+    except (OSError, PermissionError):
         return {"added": 0, "skipped": 0}
     title = path.stem.replace("-", " ").replace("_", " ").title()
     return kb.ingest([Doc(text=text, source=source or path.name, source_type="doc", trust=trust,
                           title=title, domain=_domain_of(text))])
 
 
-def ingest_dir(kb: KnowledgeBase, root: Path, trust: str = "trusted",
-               progress: Progress = lambda _s: None) -> dict:
-    """Index every .md/.txt doc under a folder (e.g. the repo's security references)."""
+def ingest_dir(kb: KnowledgeBase, root: Path, trust: str = "trusted", guard=None,
+               max_files: int = 2000, progress: Progress = lambda _s: None) -> dict:
+    """Index every .md/.txt doc under a folder (e.g. the repo's security references).
+    Skips symlinks, re-validates each file against the PathGuard, and is bounded."""
     root = Path(root)
     added = skipped = files = 0
     for p in sorted(root.rglob("*")):
+        if p.is_symlink():                    # don't follow links (dirs or files)
+            continue
         if p.is_file() and p.suffix.lower() in (".md", ".txt", ".rst"):
-            r = ingest_file(kb, p, source=f"{root.name}/{p.name}", trust=trust)
+            r = ingest_file(kb, p, source=f"{root.name}/{p.name}", trust=trust, guard=guard)
             added += r["added"]
             skipped += r["skipped"]
             files += 1
             if files % 10 == 0:
                 progress(f"  …{files} docs")
+            if files >= max_files:
+                break
     return {"added": added, "skipped": skipped, "files": files}
 
 

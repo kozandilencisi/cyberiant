@@ -54,6 +54,8 @@ def rollback(model: str, backup: str) -> bool:
 
 def make_modelfile(gguf_path: str, base_params: str = "") -> str:
     """A minimal Modelfile importing a fine-tuned GGUF (produced by llama.cpp conversion)."""
+    if any(c in gguf_path for c in "\n\r"):
+        raise ValueError("GGUF path must not contain newlines")
     return (f"FROM {gguf_path}\n"
             'PARAMETER temperature 0.4\n'
             'PARAMETER num_ctx 8192\n' + (base_params or ""))
