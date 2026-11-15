@@ -51,6 +51,18 @@ def test_agents_command_lists_hermes_roster(capsys):
         assert key in out
 
 
+def test_research_command_toggles_and_reports(capsys, monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))
+    con, jv = _console()
+    assert con._command("/research status") is True
+    con._command("/research on")
+    assert jv.cfg.get("research.enabled") is True      # persisted to the live config
+    con._command("/research off")
+    assert jv.cfg.get("research.enabled") is False
+    out = capsys.readouterr().out
+    assert "research" in out.lower()
+
+
 def test_default_launch_is_terminal_not_3d():
     """Plain `jarvis` must default to the terminal: the main() wiring passes hud=False unless
     --hud is given, so no 3D window/server starts for ordinary use."""

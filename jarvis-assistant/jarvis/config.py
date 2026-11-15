@@ -147,6 +147,15 @@ DEFAULTS: dict[str, Any] = {
         # other (top-level -> agent -> one sub-delegation), so routing can't loop.
         "max_depth": 2,
     },
+    "research": {
+        # Continuous security research: periodically refresh the threat-intel feeds and index
+        # new intel + CVEs into the knowledge base, in the background, while JARVIS runs.
+        # Off by default (it makes outbound requests); turn on with `jarvis research on`.
+        "enabled": False,
+        "interval_hours": 6,        # how often a cycle runs
+        "max_cves": 15,             # CVEs to fetch NVD detail for per cycle (hardware-aware)
+        "first_delay_seconds": 120,  # wait after startup before the first cycle
+    },
     "mcp_servers": [],
 }
 
@@ -299,15 +308,23 @@ class Config:
             d.mkdir(parents=True, exist_ok=True)
 
 
-def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
-    """Set ``key = "value"`` under ``[section]`` in TOML text, preserving comments and the
-    rest of the file. Inserts the section/key if absent. Only handles a top-level table and a
-    quoted-string scalar — enough for the simple settings JARVIS writes."""
-    import re
+def _toml_literal(key: str, value) -> str:
+    """Format ``key = <value>`` as a TOML line for a bool, int, float or (escaped) string."""
+    if isinstance(value, bool):
+        return f"{key} = {'true' if value else 'false'}"
+    if isinstance(value, (int, float)):
+        return f"{key} = {value}"
+    value = str(value)
     if any(ord(c) < 0x20 or ord(c) == 0x7f for c in value):
         raise ConfigError(f"refusing to write a control character into config value for {key!r}")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')   # valid TOML basic-string escaping
-    literal = f'{key} = "{escaped}"'
+    return f'{key} = "{escaped}"'
+
+
+def _set_toml_line(content: str, section: str, key: str, literal: str) -> str:
+    """Set ``literal`` (a ``key = value`` line) under ``[section]`` in TOML text, preserving
+    comments and the rest of the file. Inserts the section/key if absent. Top-level table only."""
+    import re
     lines = content.splitlines()
     # locate the [section] header and the extent of its body (until the next top-level header)
     start = None
@@ -336,6 +353,25 @@ def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
             return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
     lines.insert(start + 1, literal)
     return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
+
+
+def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
+    """Set ``key = "value"`` (a quoted string) under ``[section]``. Preserves comments."""
+    return _set_toml_line(content, section, key, _toml_literal(key, str(value)))
+
+
+def persist_setting(cfg: "Config", dotted: str, value) -> None:
+    """Set a ``section.key`` value in the live config AND write it to the user's config.toml
+    (bool/int/float/str), preserving the rest of the file. Only top-level ``section.key``."""
+    section, _, key = dotted.partition(".")
+    if not section or not key or "." in key:
+        raise ConfigError(f"persist_setting expects 'section.key', got {dotted!r}")
+    cfg.set(dotted, value)
+    path = cfg.path or (cfg.home / "config.toml")
+    content = path.read_text(encoding="utf-8") if path.exists() else ""
+    content = _set_toml_line(content, section, key, _toml_literal(key, value))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
 
 
 def apply_power_mode(cfg: "Config", name: str) -> str:

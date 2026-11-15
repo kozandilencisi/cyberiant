@@ -208,8 +208,20 @@ What you can say:
 | Follow a new source | "follow the RSS feed https://… as a threat feed" |
 | List sources | "what threat feeds do you follow?" |
 
-To keep it fresh automatically, ask JARVIS to refresh it on a schedule (e.g. a routine or a
-recurring reminder every few hours); nothing refreshes on its own until you set that up.
+### Continuous research (background, opt-in)
+
+Turn on a background loop that does this for you: `jarvis research on` (or `/research on` in
+the terminal) refreshes the threat feeds and indexes new intel and CVEs into the knowledge
+base **every few hours while JARVIS is running** — so it stays current without you asking.
+
+- It is **off by default** (it makes outbound requests). `jarvis research on|off|status`, or
+  `jarvis research now` to run one cycle immediately; in the terminal, `/research [on|off|now]`.
+- Each cycle is **enqueued on the agent's background worker**, which waits for any live turn
+  to finish, so research never competes with you for the GPU. It is resource-aware
+  (`research.interval_hours`, `research.max_cves` in config) and, on the very first run, seeds
+  the curated knowledge pack too.
+- It fetches only the same reputable RSS/Atom feeds and NVD as `learn now`, SSRF-guarded, as
+  untrusted community-trust text — so nothing it pulls can reach the fine-tuning set.
 
 ## Penetration testing (authorized lab targets)
 

@@ -43,6 +43,7 @@ class Jarvis:
     agent: Agent
     scheduler: Scheduler | None
     approver: SwitchableApprover
+    research: object = None
     mcp_clients: list = field(default_factory=list)
 
     def shutdown(self) -> None:
@@ -106,4 +107,8 @@ def build(cfg: Config | None = None, *, approver: Approver | None = None,
         log(f"[hermes] roles reference unknown tools (ignored): {', '.join(sorted(missing))}")
     ctx.hermes = Hermes(agent, max_depth=int(cfg.get("hermes.max_depth", 2)),
                         say=ctx.say)
-    return Jarvis(cfg, bus, llm, memory, reg, policy, executor, agent, scheduler, switch, mcp_clients)
+    # Continuous security research (opt-in): background loop that refreshes feeds + CVEs.
+    from .security.research import ResearchScheduler
+    research = ResearchScheduler(cfg, llm, bus, agent._jobs.put)
+    return Jarvis(cfg, bus, llm, memory, reg, policy, executor, agent, scheduler, switch,
+                  research, mcp_clients)

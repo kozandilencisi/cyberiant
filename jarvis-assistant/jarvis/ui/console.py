@@ -14,12 +14,12 @@ from ..logs import log
 CYAN, AMBER, DIM, GREEN, RED, RESET = "\033[96m", "\033[93m", "\033[2m", "\033[92m", "\033[91m", "\033[0m"
 
 HELP = """Commands:
-  /stop            interrupt the running task       /new       start a fresh conversation
-  /model [name]    show or switch the chat model     /agents    list the HERMES security agents
-  /memory [q]      list or search memories           /forget N  delete memory #N
-  /tools           list available tools              /status    model, memory, agents, voice
-  /talk            speak now (push-to-talk)           /ui        open the 3D/web window (optional)
-  /help            this help                          /quit      exit
+  /stop                    interrupt the running task     /new       start a fresh conversation
+  /model [name]            show or switch the chat model  /agents    list the HERMES agents
+  /research [on|off|now]   continuous threat research     /status    model, memory, agents
+  /memory [q]              list or search memories        /forget N  delete memory #N
+  /tools                   list available tools           /talk      speak now (push-to-talk)
+  /ui                      open the optional 3D/web window /help      this help    /quit  exit
 Anything else is sent to JARVIS (e.g. "ask the pentest agent to assess 10.0.0.5").
 Approve actions by typing y or n when asked. Ctrl+C stops the current task; again to quit."""
 
@@ -187,6 +187,33 @@ class Console:
                 else:
                     jv.cfg.set("llm.model", name)
                     print(f"{GREEN}  chat model is now {name}{RESET} (applies to your next message)")
+        elif cmd == "/research":
+            r = getattr(jv, "research", None)
+            action = arg.strip().lower()
+            if r is None:
+                print("  continuous research is not available in this build.")
+            elif action in ("on", "off"):
+                from ..config import persist_setting
+                persist_setting(jv.cfg, "research.enabled", action == "on")
+                if action == "on":
+                    hrs = jv.cfg.get("research.interval_hours", 6)
+                    print(f"{GREEN}  continuous research on{RESET} — first cycle shortly, then every {hrs}h")
+                else:
+                    print(f"{AMBER}  continuous research off{RESET}")
+            elif action == "now":
+                r.run_now()
+                print("  queued a research cycle (runs when the agent is free).")
+            else:
+                st = r.status()
+                nxt = st["next_cycle_in_seconds"]
+                when = ("running now" if st["running_now"]
+                        else f"next in ~{nxt}s" if nxt is not None else "idle")
+                print(f"  research: {'on' if st['enabled'] else 'off'}   "
+                      f"every {st['interval_hours']}h   {when}")
+                lc = st["last_cycle"]
+                if lc:
+                    print(f"  last ({lc.get('when')}): {lc.get('new_intel_items', 0)} items, "
+                          f"{lc.get('cves_indexed', 0)} CVEs, KB {lc.get('knowledge_chunks', 0)} passages")
         elif cmd == "/agents":
             hermes = getattr(jv.executor.ctx, "hermes", None)
             if hermes is None:
@@ -276,6 +303,8 @@ class Console:
         jv = self.jv
         if jv.scheduler:
             jv.scheduler.start()
+        if getattr(jv, "research", None):
+            jv.research.start()          # no-op cycles until `research on`; toggles live
         # The terminal is primary. Start the web/3D server only when the local window was
         # asked for (`run --hud`) or when remote access (Tailscale/your domain) is configured,
         # so phones still work without forcing the 3D window on the PC.
@@ -366,6 +395,8 @@ class Console:
                     pass
             if self.hud is not None:
                 self.hud.stop()
+            if getattr(jv, "research", None):
+                jv.research.stop()
             jv.shutdown()
 
     def _wait_headless(self) -> None:

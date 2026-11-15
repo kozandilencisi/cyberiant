@@ -143,6 +143,7 @@ class KnowledgeBase:
         self._lock = threading.Lock()
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA busy_timeout=5000")   # tolerate a concurrent writer (research loop)
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 

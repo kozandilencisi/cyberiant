@@ -84,6 +84,7 @@ Two optional one-time choices:
 | Authorized lab pentest | ask: "authorize the host 192.168.56.101 (my lab), then run a pentest on it"; say "stop" to halt |
 | Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name>`; ask: "ask security how do I prevent SSRF?" |
 | Threat intel + learning | ask: "learn now", "what's trending in ransomware", "learn from the hackerone reports" |
+| Continuous research (background) | `.\jarvis.cmd research on` (`off`, `status`, `now`); or `/research on` in the terminal |
 | How much runs without asking | `.\jarvis.cmd power show \| safe \| careful \| balanced` |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |
@@ -184,8 +185,10 @@ output rather than inventing findings. Full details in
   (OWASP/CWE/ATT&CK/NIST); `knowledge pull <name>` adds real disclosed reports
   (`hackerone-reports`, `payloads`, `owasp-cheatsheets`, or any GitHub markdown repo) as
   untrusted community-trust material — retrieval only, **never** used for training. `ask
-  security <question>` answers from retrieved, cited knowledge. Optional LoRA fine-tuning is a
-  separate, human-gated, verified-only GPU/cloud step ([docs/TRAINING.md](docs/TRAINING.md)).
+  security <question>` answers from retrieved, cited knowledge. Turn on **continuous research**
+  (`jarvis research on`) to refresh feeds + CVEs into the knowledge base every few hours in the
+  background. Optional LoRA fine-tuning is a separate, human-gated, verified-only GPU/cloud step
+  ([docs/TRAINING.md](docs/TRAINING.md)).
 * **Not built, by design:** autonomous exploitation, credential brute-force/cracking, Active
   Directory attacks and wireless attacks. JARVIS validates and explains weaknesses; it does
   not fire exploits or crack credentials on its own. Use only against assets you own or are

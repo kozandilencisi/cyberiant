@@ -115,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
     kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'")
     kn.add_argument("--all", action="store_true", help="with pull: index every doc, not just the "
                     "high-value subset")
+    rs = sub.add_parser("research", help="continuous security research (refresh feeds + CVEs)")
+    rs.add_argument("action", nargs="?", choices=["status", "on", "off", "now"], default="status",
+                    help="on/off = enable/disable the background loop; now = run one cycle")
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
     hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
     hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
@@ -174,6 +177,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         cfg.ensure_dirs()
         print(apply_power_mode(cfg, args.mode))
+        return 0
+    if cmd == "research" and args.action in ("status", "on", "off"):
+        from .config import persist_setting
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        if args.action in ("on", "off"):
+            persist_setting(cfg, "research.enabled", args.action == "on")
+            print(f"Continuous research {args.action}." + (
+                f" Runs every {cfg.get('research.interval_hours', 6)}h while JARVIS is running; "
+                "it refreshes the threat feeds and indexes new CVEs into the knowledge base."
+                if args.action == "on" else ""))
+        else:
+            on = cfg.get("research.enabled", False)
+            print(f"Continuous research: {'on' if on else 'off'} "
+                  f"(every {cfg.get('research.interval_hours', 6)}h)."
+                  + ("" if on else "  Turn on with: jarvis research on"))
         return 0
     if cmd == "knowledge":
         from .app import INSTALL_DIR
@@ -276,6 +295,19 @@ def main(argv: list[str] | None = None) -> int:
         answer = jv.agent.ask(" ".join(args.text))
         print(answer)
         jv.agent.drain(60)
+        return 0
+    if cmd == "research":   # action == "now"
+        jv = build(cfg, log=lambda s: print(s, file=sys.stderr))
+        print("Running one research cycle (refresh feeds + index new CVEs)…")
+        res = jv.research.run_cycle()
+        if res.get("error"):
+            print(f"Cycle error: {res['error']}")
+        else:
+            print(f"Done: {res.get('new_intel_items', 0)} new items, "
+                  f"{res.get('cves_indexed', 0)} CVEs indexed"
+                  + (f", seeded {res['seeded']} curated passages" if res.get("seeded") else "")
+                  + f". Knowledge base now {res.get('knowledge_chunks', 0)} passages.")
+        jv.agent.drain(30)
         return 0
     if cmd == "hermes":   # action == "ask"
         if not args.agent or not args.task:
