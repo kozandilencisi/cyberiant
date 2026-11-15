@@ -262,6 +262,10 @@ class Config:
     def threat_feeds_path(self) -> Path:
         return self.home / "threat-feeds.json"
 
+    @property
+    def knowledge_db(self) -> Path:
+        return self.home / "knowledge.db"
+
     def ensure_dirs(self) -> None:
         for d in (self.home, self.models_dir, self.plugins_dir, self.home / "screenshots"):
             d.mkdir(parents=True, exist_ok=True)

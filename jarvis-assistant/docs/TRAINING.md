@@ -1,0 +1,82 @@
+# JARVIS learning & optional model fine-tuning
+
+JARVIS gets smarter at security in three ways, from safest/fastest to heaviest:
+
+1. **RAG (immediate, safe, always on).** New knowledge is embedded and indexed, and the
+   security brain retrieves it right away. No training, no risk of baking in bad data.
+2. **Experience.** Your corrections and confirmed findings are stored as knowledge and
+   retrieved in future (`teach_jarvis`, and confirmed findings via `learn now`).
+3. **Fine-tuning (optional, deliberate, GPU/cloud).** LoRA/QLoRA bakes style and recall
+   into the model's weights. This is **not autonomous** — you run it, you review the data,
+   and a new model is adopted only if it passes evaluation.
+
+For almost everything, RAG is enough and is what runs continuously. Fine-tuning is a bonus
+for when you want the base model itself to "know" your verified material.
+
+## Why fine-tuning is gated, not automatic
+
+- Training on auto-collected internet text and swapping the model unattended is a
+  data-poisoning risk. So the dataset is built **only from verified knowledge** (corroborated
+  by trusted sources), you review it, and a fine-tuned model is **only adopted if it beats the
+  current one on a fixed evaluation** — otherwise the current model stays.
+- A GTX 1660 Ti (6 GB) can only QLoRA small models, slowly. Continuous local training is
+  impractical, so this is an occasional, explicit step (local small-model, or cloud GPU).
+
+## The workflow
+
+### 1. Build verified knowledge (on your PC)
+```
+"learn now"                      # pull + index threat intel and CVEs
+"ingest the folder .claude/skills into the knowledge base"   # your references, docs
+"teach jarvis: <a fact or correction>"
+```
+`knowledge_dashboard` shows how much is indexed and verified.
+
+### 2. Prepare and review the dataset (on your PC)
+```
+"prepare training data"
+```
+Writes `~/.jarvis/training/security.jsonl` (verified knowledge only) and a manifest.
+**Open the JSONL and remove anything you don't want in the model.**
+
+### 3. Baseline the current model (on your PC)
+```
+"evaluate security knowledge"
+```
+Records how the current model scores, to compare against later.
+
+### 4. Train (GPU — your PC only if it has a capable NVIDIA GPU, else a cloud GPU)
+On the GPU box, install the training extra and run the script (JARVIS never runs this):
+```
+pip install "unsloth[cu121]" trl datasets
+python -m jarvis.security.training.train_lora \
+    --dataset ~/.jarvis/training/security.jsonl \
+    --base unsloth/Qwen2.5-3B-Instruct-bnb-4bit \
+    --out ~/.jarvis/training/adapter --merge-16bit
+```
+- **GTX 1660 Ti (6 GB):** only ~1–3B 4-bit models, `--max-seq 1024 --batch 1`; slow but works.
+- **Cloud GPU (T4/L4/A10, ~free–cheap):** same command; faster and allows larger models.
+  Upload the reviewed `security.jsonl`, run, download the merged model.
+
+### 5. Convert to GGUF (GPU box)
+Use llama.cpp to convert the merged fp16 model to a GGUF Ollama can load:
+```
+python llama.cpp/convert_hf_to_gguf.py ~/.jarvis/training/adapter-merged \
+    --outfile ~/.jarvis/training/jarvis-sec.gguf --outtype q4_k_m
+```
+
+### 6. Import, test, adopt or roll back (on your PC)
+```python
+from jarvis.security.training import integrate
+integrate.import_gguf("jarvis-sec", "~/.jarvis/training/jarvis-sec.gguf", cfg.home/"training")
+result = integrate.adopt_if_better(cfg, llm, "jarvis-sec")   # backs up, evaluates, swaps only if better
+```
+- A backup of the current model is always made first (`ollama cp`).
+- The candidate is **only adopted if it does not regress** on the evaluation.
+- Roll back anytime: `integrate.rollback("<your-model>", "<backup-tag>")`.
+
+## What never happens automatically
+- Nothing fine-tunes on its own.
+- The model is never swapped without passing evaluation.
+- Unverified / scraped content never enters the training set.
+- JARVIS never downloads and runs model code from the internet as part of learning.

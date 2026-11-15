@@ -349,3 +349,137 @@ def add_threat_feed(ctx: ToolContext, name: str, url: str, category: str = "news
 def remove_threat_feed(ctx: ToolContext, name_or_url: str) -> str:
     return "Removed." if _threat(ctx).remove_feed(name_or_url.strip()) else \
         "No custom feed by that name/URL (built-in feeds can't be removed, only added to)."
+
+
+# --------------------------------------------------------------- knowledge base / learning
+def _kb(ctx: ToolContext):
+    if "kb" not in _STATE:
+        ctx.cfg.ensure_dirs()
+        from ..security.knowledge import KnowledgeBase
+        _STATE["kb"] = KnowledgeBase(ctx.cfg.knowledge_db, llm=ctx.llm,
+                                     embed_model=ctx.cfg.get("llm.embed_model", "nomic-embed-text"),
+                                     embed_on_cpu=bool(ctx.cfg.get("llm.embed_on_cpu", True)))
+    return _STATE["kb"]
+
+
+@tool("Search JARVIS's cybersecurity knowledge base (CVEs, advisories, techniques, your "
+      "docs and past lessons) and return the most relevant passages with their sources.",
+      risk=Risk.SAFE, taints=True, group="security", params={
+          "query": "what to look up", "limit": "how many passages (default 5)",
+          "min_trust": "0 any, 1 community+, 2 trusted+, 3 official only (default 1)"})
+def knowledge_search(ctx: ToolContext, query: str, limit: int = 5, min_trust: int = 1) -> dict:
+    hits = _kb(ctx).search(query, k=min(limit, 20), min_trust=min_trust)
+    return {"results": [{"title": h["title"] or h["source"], "source": h["source"],
+                         "trust": h["trust"], "verified": h["verified"], "text": h["text"][:600],
+                         "url": h["url"], "cves": h["cves"]} for h in hits],
+            "note": "Reference material from JARVIS's knowledge base — verify before acting." if hits
+                    else "Nothing indexed yet for that. Run 'learn now' or teach it a fact."}
+
+
+@tool("Answer a cybersecurity question using JARVIS's knowledge base (retrieval-augmented): "
+      "it retrieves relevant indexed knowledge, then reasons over it and cites sources.",
+      risk=Risk.SAFE, taints=True, group="security", params={"question": "the security question"})
+def ask_security(ctx: ToolContext, question: str) -> dict:
+    kb = _kb(ctx)
+    context = kb.context_for(question, k=5, min_trust=0)
+    if not context:
+        return {"answer": "", "note": "No indexed knowledge yet. Run 'learn now' to build the "
+                "knowledge base, or ask me to look it up live.", "sources": []}
+    system = ("You are a cybersecurity analyst. Answer using ONLY the reference knowledge provided. "
+              "If it is insufficient, say so. Cite sources. Never invent CVEs or facts.")
+    answer = ctx.ask_llm(f"Reference knowledge:\n{context}\n\nQuestion: {question}", system=system,
+                         max_tokens=600)
+    hits = kb.search(question, k=5, min_trust=0)
+    return {"answer": answer, "sources": [{"title": h["title"] or h["source"], "url": h["url"]}
+                                          for h in hits], "grounded_in": len(hits)}
+
+
+@tool("Teach JARVIS a cybersecurity fact or correction, stored in its knowledge base so it "
+      "remembers and applies it in future (experience learning).", risk=Risk.LOW, group="security",
+      params={"lesson": "the fact or correction to remember", "topic": "a short topic label"},
+      describe=lambda a: f"Remember: {str(a.get('lesson',''))[:60]}")
+def teach_jarvis(ctx: ToolContext, lesson: str, topic: str = "") -> str:
+    from ..security.learn import record_experience
+    res = record_experience(_kb(ctx), lesson, topic)
+    return "Learned and indexed." if res["added"] else "I already knew that (not re-added)."
+
+
+@tool("Run a learning cycle now: refresh the threat-intelligence feeds and index the new "
+      "intelligence and the CVEs it mentions into the knowledge base.", risk=Risk.LOW,
+      group="security", describe=lambda a: "Learn from the latest threat intelligence")
+def learn_now(ctx: ToolContext) -> dict:
+    from ..security.learn import ingest_findings, learn_cycle
+    say = ctx.say or (lambda _s: None)
+    res = learn_cycle(_kb(ctx), _threat(ctx), _intel(ctx), progress=say)
+    # also learn from your own confirmed findings
+    res["from_your_findings"] = ingest_findings(_kb(ctx), _store(ctx).list(status="confirmed", limit=500)).get("added", 0)
+    res["note"] = "Knowledge is searchable immediately via knowledge_search / ask_security."
+    return res
+
+
+@tool("Index local security documentation (markdown/text) into the knowledge base — your "
+      "notes, playbooks or reference folders. Reads text only; never executes anything.",
+      risk=Risk.MEDIUM, taints=True, group="security", params={
+          "folder": "a folder of .md/.txt docs to index"},
+      describe=lambda a: f"Index docs from {a.get('folder')}")
+def ingest_security_docs(ctx: ToolContext, folder: str) -> dict:
+    from pathlib import Path
+
+    from ..security.learn import ingest_dir
+    try:
+        path = ctx.paths.resolve(folder)
+    except PermissionError as exc:
+        raise ToolError(str(exc)) from None
+    if not Path(path).is_dir():
+        raise ToolError(f"{path} is not a folder")
+    say = ctx.say or (lambda _s: None)
+    res = ingest_dir(_kb(ctx), path, trust="trusted", progress=say)
+    res["note"] = f"Indexed {res['files']} docs ({res['added']} new passages)."
+    return res
+
+
+@tool("Show the cybersecurity knowledge-base dashboard: size, what areas are covered, how "
+      "much is verified, the latest indexed items and the recent learning history.",
+      risk=Risk.SAFE, group="security")
+def knowledge_dashboard(ctx: ToolContext) -> dict:
+    kb = _kb(ctx)
+    st = kb.stats()
+    return {"knowledge_chunks": st["chunks"], "verified": st["verified"], "embedded": st["embedded"],
+            "by_type": st["by_type"], "by_specialization": st["by_domain"],
+            "latest_indexed": st["latest"], "recent_learning": kb.history(8),
+            "threat_intel": _threat(ctx).stats(), "findings": _store(ctx).stats(),
+            "note": "Ask 'learn now' to pull and index the latest, or 'ask security <question>'."}
+
+
+# --------------------------------------------------------------- model training (human-gated)
+@tool("Build a fine-tuning dataset from JARVIS's VERIFIED knowledge for you to review. Does "
+      "not train anything — training is a deliberate GPU/cloud step you run after reviewing.",
+      risk=Risk.MEDIUM, group="security", params={
+          "verified_only": "only include verified knowledge (default true; keep true for safety)"},
+      describe=lambda a: "Prepare a model-training dataset for review")
+def prepare_training_data(ctx: ToolContext, verified_only: bool = True) -> dict:
+    from ..security.training import dataset
+    out = ctx.cfg.home / "training" / "security.jsonl"
+    manifest = dataset.build_dataset(_kb(ctx), out, verified_only=verified_only)
+    manifest["note"] = ("Review this JSONL, then train on a GPU (see docs/TRAINING.md). JARVIS does "
+                        "not train or swap models on its own; a fine-tuned model is only adopted "
+                        "after it passes evaluation against the current one.")
+    if manifest["examples"] == 0:
+        manifest["note"] = ("No verified knowledge yet to train on. Run 'learn now' and confirm "
+                            "findings first so the knowledge base has verified material.")
+    return manifest
+
+
+@tool("Measure how well the current model answers a fixed set of cybersecurity questions "
+      "(a baseline you can compare a fine-tuned model against later).", risk=Risk.LOW,
+      group="security", describe=lambda a: "Evaluate the current model on security questions")
+def evaluate_security_knowledge(ctx: ToolContext) -> dict:
+    from ..security.training import evaluate
+    say = ctx.say or (lambda _s: None)
+    eval_path = ctx.cfg.home / "eval-security.jsonl"
+    res = evaluate.evaluate_model(ctx.llm, ctx.cfg.get("llm.model"),
+                                  evaluate.load_eval(eval_path), progress=say)
+    return {"model": res["model"], "passed": res["passed"], "total": res["total"],
+            "avg_score": res["avg_score"], "possible_fabrications": res["fabrications"],
+            "note": "Baseline score. After fine-tuning (docs/TRAINING.md), the candidate is "
+                    "evaluated the same way and only adopted if it does not regress."}

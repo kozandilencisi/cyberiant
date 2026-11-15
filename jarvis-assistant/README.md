@@ -51,6 +51,7 @@ optional, since CPU transcription is fine).
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
 | Security assessment (authorized code/dependency scanning) | ask: "authorize this folder, then scan it for vulnerabilities" ([docs](docs/SECURITY_PLATFORM.md)) |
+| Security learning (RAG knowledge base, threat intel) | ask: "learn now", "ask security <question>" ([docs](docs/SECURITY_PLATFORM.md)) |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |
 | Apple Watch key | `.\jarvis.cmd remote key-add watch` (`key-list`, `key-revoke`) |
@@ -370,7 +371,7 @@ Shell, delete, typing, power and delegation tools are never served.
 Built and tested in a Linux cloud container (4-core Xeon, no GPU, no microphone).
 Verified there with real models:
 
-* 216 automated tests (206 offline + live web/intel feeds): tools, permissions and the
+* 236 automated tests (226 offline + live web/intel/RAG): tools, permissions and the
   prompt-injection rules, path sandbox, memory, scheduler, planner, MCP, the interface server
   and the 3D interface in Chromium, voice, error recovery and start-up paths, and remote
   access (Tailscale, Cloudflare Access login checks with real RSA signatures, the

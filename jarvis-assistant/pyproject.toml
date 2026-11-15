@@ -19,6 +19,9 @@ gpu-stt = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
 # intel feeds need nothing extra; fpdf2 adds PDF reports. External scanners (semgrep,
 # trivy, gitleaks, nmap, nuclei, ...) are separate programs, auto-detected when installed.
 security = ["fpdf2>=2.7"]
+# Model fine-tuning (LoRA/QLoRA) runs on a CUDA GPU or a cloud GPU, never inside JARVIS.
+# Install these only on the GPU/training box: pip install jarvis-assistant[training]
+training = ["unsloth", "trl>=0.9", "datasets>=2.19", "transformers>=4.44"]
 dev = ["pytest>=8", "fpdf2>=2.7"]
 
 [project.scripts]

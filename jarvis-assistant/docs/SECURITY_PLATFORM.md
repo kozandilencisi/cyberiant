@@ -119,6 +119,29 @@ Example: "authorize the host app.myclient.com (authorized by AcmeVDP), then do a
 assessment" → passive. "now run an active network scan on it" → asks, then runs nmap/nuclei
 if installed.
 
+## Learning: knowledge base + experience (RAG)
+
+JARVIS keeps a searchable **cybersecurity knowledge base** and gets better over time by
+retrieval, not by guessing. New knowledge is usable immediately (no retraining).
+
+- **Embeddings** come from Ollama's `nomic-embed-text` on the CPU (VRAM stays free for the
+  chat model); storage is SQLite with in-process cosine search — no vector-DB server, no
+  telemetry, nothing extra to install.
+- **Ingests (text only, never executes):** threat-intel items, NVD CVE detail, local docs
+  (`ingest the folder …`), and your own confirmed findings and corrections.
+- **Quality control:** dedup by hash + near-duplicate cosine; trust levels (official /
+  trusted / community / unverified); a fact corroborated by two trusted sources is marked
+  **verified**; retrieval can require a minimum trust.
+- **Used by the brain:** `ask_security <question>` answers using retrieved, cited knowledge
+  (and says so when it has nothing indexed); `knowledge_search` returns passages with sources.
+
+What you can say: "learn now", "what do you know about Kerberoasting?", "ask security how do
+I harden SSH?", "teach jarvis: <fact/correction>", "show the knowledge dashboard".
+
+Optional model fine-tuning (LoRA/QLoRA) is a separate, human-gated, GPU/cloud step — see
+[docs/TRAINING.md](TRAINING.md). It is never automatic and never swaps your model without
+passing an evaluation.
+
 ## Threat-intelligence feeds (keeping JARVIS current)
 
 JARVIS follows public security feeds so its security brain has current context — what is
