@@ -83,7 +83,25 @@ def parse_nmap_xml(xml_text: str, target: str) -> list[Finding]:
 _PORTS_RE = re.compile(r"^(?:[TU]:)?[0-9]{1,5}(?:-[0-9]{1,5})?(?:,(?:[TU]:)?[0-9]{1,5}(?:-[0-9]{1,5})?)*$")
 
 
+_HOSTARG = re.compile(r"^(?:[A-Za-z0-9_](?:[A-Za-z0-9_\-.]{0,253}[A-Za-z0-9_])?|\[[0-9A-Fa-f:]+\])$")
+
+
+def _safe_host(host: str) -> str:
+    """A host that is safe to place in a scanner's argv (no leading dash, no metacharacters)."""
+    h = (host or "").strip()
+    import ipaddress
+    try:
+        ipaddress.ip_address(h.strip("[]"))
+        return h
+    except ValueError:
+        pass
+    if not _HOSTARG.match(h) or h.startswith("-"):
+        raise ValueError(f"unsafe scan target {h!r}")
+    return h
+
+
 def run_nmap(host: str, target: str, ports: str = "", timeout: float = 1800) -> list[Finding]:
+    host = _safe_host(host)
     cmd = ["nmap", "-sV", "-Pn", "--open", "-oX", "-"]
     if ports:
         if not _PORTS_RE.match(ports.strip()):
@@ -255,9 +273,14 @@ def run_sqlmap(url: str, target: str, param: str = "", level: int = 1, risk: int
            f"--level={level}", f"--risk={risk}", "--technique=BEUST", "--output-dir", out_dir]
     if param:
         cmd += ["-p", param]
-    # Defense in depth: never let a forbidden (exploitation) flag through.
-    assert not any(f in cmd for f in _SQLMAP_FORBIDDEN)
-    rc, so, se = _run(cmd, timeout=timeout)
+    # Defense in depth: never let a forbidden (exploitation) flag through (survives python -O).
+    if any(f in cmd for f in _SQLMAP_FORBIDDEN):
+        raise RuntimeError("refusing: an exploitation flag reached the sqlmap command")
+    try:
+        rc, so, se = _run(cmd, timeout=timeout)
+    finally:
+        import shutil as _sh
+        _sh.rmtree(out_dir, ignore_errors=True)   # sqlmap logs can hold request/response data
     return parse_sqlmap(so + "\n" + se, target, url)
 
 
@@ -345,7 +368,8 @@ def run_ffuf(url: str, target: str, wordlist: str = "", timeout: float = 600) ->
     import tempfile
     wl = wordlist if wordlist and os.path.isfile(wordlist) else _write_wordlist(COMMON_PATHS)
     fuzz_url = url.rstrip("/") + "/FUZZ"
-    out_json = tempfile.mktemp(suffix=".json")
+    _fd, out_json = tempfile.mkstemp(suffix=".json")
+    os.close(_fd)
     try:
         _run(["ffuf", "-u", fuzz_url, "-w", wl, "-of", "json", "-o", out_json, "-mc",
               "200,204,301,302,307,401,403", "-s"], timeout=timeout)

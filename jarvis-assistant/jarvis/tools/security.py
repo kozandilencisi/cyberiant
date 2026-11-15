@@ -26,6 +26,31 @@ def _activate(ctx) -> None:
     ctx.security_mode = True          # once you use a security tool, keep the toolkit available
 
 
+def _authorized_target(ctx: ToolContext, raw: str, require_url: bool = False) -> tuple[str, str]:
+    """Parse a host/URL the SAME way the scanners do (urlparse authority), scope-check THAT
+    exact host, and return (validated_host, url). This closes any gap between the host the
+    gate checks and the host a scanner connects to. Raises ToolError if malformed or out of scope."""
+    from urllib.parse import urlparse
+    raw = (raw or "").strip()
+    parsed = urlparse(raw if "://" in raw else "//" + raw)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host.startswith("-") or any(c.isspace() for c in host):
+        raise ToolError(f"could not parse a valid host from {raw!r}")
+    try:
+        _scope(ctx).check_host(host)
+    except ScopeError as exc:
+        raise ToolError(str(exc) + " Authorise your lab target first, e.g. 'authorize the host "
+                        "192.168.56.101, authorized by me (my lab)'.") from None
+    url = ""
+    if "://" in raw:
+        if (urlparse(raw).hostname or "").lower() != host:
+            raise ToolError("the URL's host does not match the authorized host")
+        url = raw
+    elif require_url:
+        raise ToolError("give the full URL including the parameter, e.g. https://lab/app?id=1")
+    return host, url
+
+
 def _store(ctx: ToolContext) -> FindingStore:
     _activate(ctx)
     if "store" not in _STATE:
@@ -518,18 +543,12 @@ def _pentester(ctx: ToolContext):
           "target": "an authorised host, IP or URL (must be in your scanning scope)"},
       describe=lambda a: f"AUTHORISED penetration test of {a.get('target')} (sends scan traffic)")
 def pentest(ctx: ToolContext, target: str) -> dict:
-    scope = _scope(ctx)
-    host = target.split("//")[-1].split("/")[0].split(":")[0]
-    try:
-        scope.check_host(host)
-    except ScopeError as exc:
-        raise ToolError(str(exc) + " Authorise your lab target first, e.g. \"authorize the host "
-                        "192.168.56.101, authorized by me (my lab)\".") from None
+    host, url = _authorized_target(ctx, target)
     pt = _pentester(ctx)
     if pt.session and pt.session.status == "running":
         raise ToolError("An assessment is already running. Say 'stop' first, or check its status.")
     say = ctx.say or (lambda _s: None)
-    res = pt.run(target, ctx=ctx, progress=say, emit=ctx.bus.emit)
+    res = pt.run(url or host, host=host, ctx=ctx, progress=say, emit=ctx.bus.emit)
     res["note"] = ("Real assessment complete. 'show the evidence' / 'write a pentest report'. "
                    "JARVIS validated findings with the tools; it did not exploit anything.")
     return {k: res[k] for k in ("status", "summary", "counts", "tools_run", "attack_paths",
@@ -543,12 +562,7 @@ def pentest(ctx: ToolContext, target: str) -> dict:
           "param": "the parameter to test (optional; sqlmap auto-detects otherwise)"},
       describe=lambda a: f"Test {a.get('url')} for SQL injection (sqlmap, detection only)")
 def test_sql_injection(ctx: ToolContext, url: str, param: str = "") -> dict:
-    scope = _scope(ctx)
-    host = url.split("//")[-1].split("/")[0].split(":")[0]
-    try:
-        scope.check_host(host)
-    except ScopeError as exc:
-        raise ToolError(str(exc)) from None
+    host, url = _authorized_target(ctx, url, require_url=True)
     from ..security.scanners import netscan
     if not _pentester(ctx) or not netscan.shutil.which("sqlmap") and not __import__("pathlib").Path(
             __import__("sys").executable).with_name("sqlmap").exists():
@@ -568,12 +582,7 @@ def test_sql_injection(ctx: ToolContext, url: str, param: str = "") -> dict:
           "url": "the authorised base URL", "wordlist": "optional path to a wordlist file"},
       describe=lambda a: f"Content discovery on {a.get('url')}")
 def discover_content(ctx: ToolContext, url: str, wordlist: str = "") -> dict:
-    scope = _scope(ctx)
-    host = url.split("//")[-1].split("/")[0].split(":")[0]
-    try:
-        scope.check_host(host)
-    except ScopeError as exc:
-        raise ToolError(str(exc)) from None
+    host, url = _authorized_target(ctx, url, require_url=True)
     from ..security.scanners import netscan
     tool_name = "gobuster" if netscan.shutil.which("gobuster") else ("ffuf" if netscan.shutil.which("ffuf") else "")
     if not tool_name:
