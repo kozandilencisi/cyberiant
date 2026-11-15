@@ -56,7 +56,7 @@ RESOURCES: dict[str, dict] = {
     },
 }
 
-_GH_URL = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+_GH_URL = re.compile(r"\Ahttps://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?\Z")
 
 
 def list_resources() -> dict:
@@ -112,7 +112,7 @@ def _git_clone_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | No
         env.update(GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", GCM_INTERACTIVE="never")
         proc = subprocess.run(
             [git, "clone", "--depth", "1", "--single-branch", "-c", "core.hooksPath=",
-             url, str(dest)],
+             "--", url, str(dest)],   # -- so a URL can never be read as a git option
             capture_output=True, text=True, timeout=_CLONE_TIMEOUT, env=env)
         if proc.returncode != 0:
             return None
