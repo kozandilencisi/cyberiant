@@ -150,15 +150,22 @@ I harden SSH?", "teach jarvis: <fact/correction>", "show the knowledge dashboard
 
 ### External learning resources (real-world reports)
 
-JARVIS can pull curated public collections of **real disclosed vulnerability reports** for
-self-study. The built-in one is
-[`reddelexc/hackerone-reports`](https://github.com/reddelexc/hackerone-reports) — the top
-disclosed HackerOne bug-bounty reports grouped by vulnerability type (SSRF, IDOR, XSS, …),
-which pairs naturally with the `bug-bounty-methodology` skill.
+JARVIS can pull curated public collections of security knowledge and **real disclosed
+vulnerability reports** for self-study. Built-in resources:
 
-- `jarvis knowledge resources` lists them; `jarvis knowledge pull hackerone-reports` fetches
-  and indexes one (or say "learn from the hackerone reports"). Add `--all` for every file.
+- [`reddelexc/hackerone-reports`](https://github.com/reddelexc/hackerone-reports) — top
+  disclosed HackerOne reports by vulnerability type; pairs with `bug-bounty-methodology`.
+- [`swisskyrepo/PayloadsAllTheThings`](https://github.com/swisskyrepo/PayloadsAllTheThings)
+  (`payloads`) — payloads and methodology for every web vuln class, with defensive notes.
+- [`OWASP/CheatSheetSeries`](https://github.com/OWASP/CheatSheetSeries) (`owasp-cheatsheets`)
+  — OWASP's authoritative defensive hardening guidance.
+
+- `jarvis knowledge resources` lists them; `jarvis knowledge pull <name>` fetches and indexes
+  one (or say "learn from the payloads repo"). Add `--all` for every file.
 - You can pull any `https://github.com/<owner>/<repo>` of markdown this way.
+- Big repos: raise `security.max_resource_files` (default 300) in `config.toml` to index more.
+  More disk + a longer one-time embedding — and remember a well-curated source helps a 6 GB
+  local model far more than sheer volume.
 - **Safety:** markdown/text is read **only** — repo code (e.g. `*.py`) is ignored and never
   run; cloning uses a fixed-argument shallow `git clone` (no repo hooks), with an in-memory
   archive fallback. Everything pulled is stored at **community trust (untrusted)**: it

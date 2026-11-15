@@ -137,6 +137,10 @@ DEFAULTS: dict[str, Any] = {
         # hurts its tool-calling. "auto" shows it only when you do security work (detected
         # from your request, latched for the session); "always" always; "off" never.
         "tools": "auto",
+        # Max files indexed per learning-resource pull. Raise it (e.g. 5000) to ingest more of
+        # a large curated repo into the knowledge base; higher = more disk + longer one-time
+        # embedding. Quality-curated sources help a small local model far more than raw volume.
+        "max_resource_files": 300,
     },
     "hermes": {
         # HERMES specialist-agent team. max_depth caps how far agents may delegate to each

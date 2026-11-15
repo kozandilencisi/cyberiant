@@ -69,6 +69,21 @@ def test_prefer_filter_limits_default_pull(tmp_path):
     assert not any("tops_by_program" in s for s in srcs)
 
 
+def test_registered_resources_resolve():
+    for name in ("hackerone-reports", "payloads", "owasp-cheatsheets"):
+        got_name, url = R.resolve(name)
+        assert got_name == name and url.startswith("https://github.com/")
+
+
+def test_max_files_cap_is_honoured(tmp_path):
+    kb = _kb(tmp_path)
+    many = [(f"f{i}.md", "a security reference document with enough text to index here")
+            for i in range(6)]
+    res = R.pull_resource(kb, "https://github.com/x/y", all_files=True, max_files=2,
+                          _fetch=lambda u, p: many, progress=lambda _s: None)
+    assert res["files_indexed"] == 2          # capped, not all 6
+
+
 def test_pull_raises_when_fetch_fails(tmp_path):
     kb = _kb(tmp_path)
     with pytest.raises(RuntimeError):

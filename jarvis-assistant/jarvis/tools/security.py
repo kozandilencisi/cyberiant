@@ -523,8 +523,9 @@ def learn_from_resource(ctx: ToolContext, resource: str = "hackerone-reports",
                         all_files: bool = False) -> dict:
     from ..security.resources import pull_resource
     say = ctx.say or (lambda _s: None)
+    cap = int(ctx.cfg.get("security.max_resource_files", 300))
     try:
-        return pull_resource(_kb(ctx), resource, all_files=all_files, progress=say)
+        return pull_resource(_kb(ctx), resource, all_files=all_files, max_files=cap, progress=say)
     except (ValueError, RuntimeError) as exc:
         raise ToolError(str(exc)) from None
 

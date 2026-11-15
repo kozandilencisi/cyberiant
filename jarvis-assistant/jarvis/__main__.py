@@ -206,7 +206,9 @@ def main(argv: list[str] | None = None) -> int:
                 print('Usage: jarvis knowledge pull <name|github-url>   (see: jarvis knowledge resources)')
                 return 2
             try:
-                res = pull_resource(kb, args.name, all_files=args.all, progress=lambda s: print(s))
+                res = pull_resource(kb, args.name, all_files=args.all,
+                                    max_files=int(cfg.get("security.max_resource_files", 300)),
+                                    progress=lambda s: print(s))
             except (ValueError, RuntimeError) as exc:
                 print(f"Could not pull: {exc}")
                 return 1

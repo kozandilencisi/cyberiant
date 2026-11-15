@@ -58,6 +58,20 @@ RESOURCES: dict[str, dict] = {
         # one-time embedding bounded). Pass all_files=True to index everything.
         "prefer": ["tops_by_bug_type", "tops_100", "readme"],
     },
+    "payloads": {
+        "title": "PayloadsAllTheThings (swisskyrepo)",
+        "url": "https://github.com/swisskyrepo/PayloadsAllTheThings",
+        "note": "A large, widely-used reference of payloads and methodology for every web "
+                "vulnerability class, with defensive notes. Big repo — raise "
+                "security.max_resource_files or use --all to index more of it.",
+    },
+    "owasp-cheatsheets": {
+        "title": "OWASP Cheat Sheet Series",
+        "url": "https://github.com/OWASP/CheatSheetSeries",
+        "note": "OWASP's authoritative defensive cheat sheets (secure coding, auth, crypto, "
+                "headers, input handling). Excellent hardening guidance.",
+        "prefer": ["cheatsheets"],
+    },
 }
 
 _GH_URL = re.compile(r"\Ahttps://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?\Z")
@@ -81,12 +95,12 @@ def resolve(name_or_url: str) -> tuple[str, str]:
     return f"{owner}/{repo}", f"https://github.com/{owner}/{repo}"
 
 
-def _read_text_tree(root: Path) -> list[tuple[str, str]]:
+def _read_text_tree(root: Path, limit: int = _MAX_FILES) -> list[tuple[str, str]]:
     """Collect (relpath, text) for every .md/.txt file under root. Symlink-safe, bounded."""
     pairs: list[tuple[str, str]] = []
     root = Path(root)
     for p in sorted(root.rglob("*")):
-        if len(pairs) >= _MAX_FILES:
+        if len(pairs) >= limit:
             break
         if p.is_symlink() or not p.is_file():
             continue
@@ -102,7 +116,7 @@ def _read_text_tree(root: Path) -> list[tuple[str, str]]:
     return pairs
 
 
-def _git_clone_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | None:
+def _git_clone_pairs(url: str, progress: Progress, limit: int = _MAX_FILES) -> list[tuple[str, str]] | None:
     """Shallow-clone to a temp dir and read its text files. Returns None if git is absent or
     the clone fails (the caller falls back to the archive)."""
     git = shutil.which("git")
@@ -120,14 +134,14 @@ def _git_clone_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | No
             capture_output=True, text=True, timeout=_CLONE_TIMEOUT, env=env)
         if proc.returncode != 0:
             return None
-        return _read_text_tree(dest)
+        return _read_text_tree(dest, limit)
     except (subprocess.TimeoutExpired, OSError):
         return None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _archive_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | None:
+def _archive_pairs(url: str, progress: Progress, limit: int = _MAX_FILES) -> list[tuple[str, str]] | None:
     """Fallback when git is unavailable: download the GitHub tarball and read its .md/.txt
     members IN MEMORY (never extracted to disk, so there is no path-traversal exposure)."""
     m = _GH_URL.match(url)
@@ -143,7 +157,7 @@ def _archive_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | None
                 data = resp.read(_MAX_ARCHIVE_BYTES + 1)
             if not data or len(data) > _MAX_ARCHIVE_BYTES:
                 continue
-            pairs = _read_targz_members(data)
+            pairs = _read_targz_members(data, limit)
             if pairs:
                 return pairs
         except Exception:
@@ -151,7 +165,7 @@ def _archive_pairs(url: str, progress: Progress) -> list[tuple[str, str]] | None
     return None
 
 
-def _read_targz_members(data: bytes) -> list[tuple[str, str]]:
+def _read_targz_members(data: bytes, limit: int = _MAX_FILES) -> list[tuple[str, str]]:
     """Read .md/.txt members of a gzip tarball IN MEMORY. Strips the top-level
     ``<repo>-<branch>/`` component and refuses absolute paths, ``..`` traversal and .git/."""
     pairs: list[tuple[str, str]] = []
@@ -164,7 +178,7 @@ def _read_targz_members(data: bytes) -> list[tuple[str, str]]:
             # cumulative decompressed bytes, or too much wall-clock time.
             seen_members += 1
             unpacked += max(member.size, 0)
-            if (len(pairs) >= _MAX_FILES or seen_members > _MAX_MEMBERS
+            if (len(pairs) >= limit or seen_members > _MAX_MEMBERS
                     or unpacked > _MAX_UNPACKED_BYTES or time.monotonic() > deadline):
                 break
             if not member.isreg() or member.size > _MAX_FILE_BYTES:
@@ -183,16 +197,19 @@ def _read_targz_members(data: bytes) -> list[tuple[str, str]]:
 
 
 def pull_resource(kb: KnowledgeBase, name_or_url: str, *, all_files: bool = False,
-                  progress: Progress = lambda _s: None, _fetch=None) -> dict:
+                  max_files: int | None = None, progress: Progress = lambda _s: None,
+                  _fetch=None) -> dict:
     """Fetch a learning resource and index its text into the knowledge base (community trust,
     never verified, text only). Idempotent. ``_fetch`` is injectable for tests.
 
     By default a registered resource's ``prefer`` path filter is applied (the highest-value
-    subset, keeping the one-time embedding bounded); ``all_files=True`` indexes everything."""
+    subset, keeping the one-time embedding bounded); ``all_files=True`` indexes everything.
+    ``max_files`` raises/lowers the per-pull file cap (default ``_MAX_FILES``) for big repos."""
     name, url = resolve(name_or_url)
     prefer = RESOURCES.get(name, {}).get("prefer") if not all_files else None
+    cap = max(1, int(max_files)) if max_files else _MAX_FILES
     progress(f"Fetching {name} …")
-    fetch = _fetch or (lambda u, p: _git_clone_pairs(u, p) or _archive_pairs(u, p))
+    fetch = _fetch or (lambda u, p: _git_clone_pairs(u, p, cap) or _archive_pairs(u, p, cap))
     pairs = fetch(url, progress)
     if not pairs:
         raise RuntimeError(
@@ -203,7 +220,7 @@ def pull_resource(kb: KnowledgeBase, name_or_url: str, *, all_files: bool = Fals
                     if any(pref in rel.lower() for pref in prefer)]
         pairs = filtered or pairs          # fall back to everything if the filter matched nothing
     docs: list[Doc] = []
-    for rel, text in pairs[:_MAX_FILES]:
+    for rel, text in pairs[:cap]:
         if len(text.strip()) < 40:
             continue
         title = Path(rel).stem.replace("-", " ").replace("_", " ").strip().title()
