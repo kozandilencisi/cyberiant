@@ -35,14 +35,22 @@ Prerequisites: **Ollama running** (it is already installed), and Python 3.11–3
 If no suitable Python exists, the installer reuses the `uv` that Hermes ships, or
 offers a per-user Python install.
 
-```powershell
+Run these **one line at a time** (don't paste the comments — in `cmd.exe` a `#` is not a
+comment and will be treated as an argument):
+
+```bat
 git clone https://github.com/projects-at/login-register-manage.git
 cd login-register-manage\jarvis-assistant
-powershell -ExecutionPolicy Bypass -File .\install.ps1        # asks before each download
-.\jarvis.cmd selftest --audio                                  # verify every capability
-.\jarvis.cmd knowledge seed                                    # load the curated security knowledge
-.\jarvis.cmd                                                   # start: 3D interface + voice
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+.\jarvis.cmd selftest --audio
+.\jarvis.cmd knowledge seed
+.\jarvis.cmd
 ```
+
+What each line does: `install.ps1` sets up the environment and pulls models (asks before each
+download); `selftest --audio` verifies every capability; `knowledge seed` loads the curated
+security knowledge; the last `.\jarvis.cmd` starts the terminal interface + voice. The installer
+also asks "Create a Desktop shortcut? [Y/n]" — answer that **before** running the next line.
 
 The installer creates `.venv\` in this folder and `%USERPROFILE%\.jarvis\` (config,
 memory, ~800 MB of voice models), pulls `qwen3.5:4b` (3.3 GB) and `nomic-embed-text`
@@ -63,10 +71,10 @@ Two optional one-time choices:
 
 | Mode | Command |
 |---|---|
-| 3D interface + voice + terminal log (default) | `.\jarvis.cmd` |
-| Terminal only (no interface window) | `.\jarvis.cmd run --no-hud` |
-| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (Space in the interface, or Enter in the terminal) |
-| Text only | `.\jarvis.cmd chat` |
+| Terminal + voice (default, lightweight) | `.\jarvis.cmd` |
+| Also open the optional 3D/web window | `.\jarvis.cmd run --hud` |
+| Text only, no voice | `.\jarvis.cmd chat` |
+| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (Enter in the terminal) |
 | One-shot from a script | `.\jarvis.cmd ask "what's on my calendar file today?"` |
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
@@ -82,15 +90,18 @@ Two optional one-time choices:
 | Apple Watch key | `.\jarvis.cmd remote key-add watch` (`key-list`, `key-revoke`) |
 | Start with Windows, auto-restart | `.\jarvis.cmd service install` (`start`, `stop`, `status`, `uninstall`) |
 
-**The interface.** JARVIS opens a chromeless window (Edge "app" mode, already on
-Windows 11, with its own empty profile) showing a Three.js holographic core. The core
-ripples with your voice while listening, pulses while thinking, runs scanning rings
-while a tool executes, and moves with JARVIS's own voice while it speaks. Text is kept to
-what you said, a two-line caption of the reply, and a brief activity ticker. Controls:
-**Space** to talk, **/** to type, **Esc** to stop, click the core to talk. Approvals appear
-as a small amber card (or say "yes"/"confirm"). The terminal still prints everything
-it hears, plans and runs. Rendering pauses when the window is hidden, and the pixel
-ratio is capped so the GPU stays free for the model.
+**The terminal is the primary interface** (lightweight, no GPU cost beyond the model). It
+streams the reply as it is generated, colour-codes JARVIS, tool activity, plans, approvals
+and errors, and shows a status header with the model, memory, HERMES agent count and power
+mode. Commands: `/help`, `/stop` (interrupt the running task — or Ctrl+C), `/model [name]`
+(show or switch the chat model), `/agents` (list the HERMES security agents), `/status`,
+`/memory`, `/tools`, `/new`, `/talk`, `/ui` (open the optional window), `/quit`. Approve
+actions by typing `y`/`n` (or saying "yes"/"confirm").
+
+**Optional 3D/web window.** `.\jarvis.cmd run --hud` (or `/ui`) opens a chromeless Edge "app"
+window with a Three.js holographic core — nice to look at, but off by default so it never
+competes with the model for your 6 GB GPU. The same lightweight server also backs phone/remote
+access when you turn it on. Rendering pauses when hidden and the pixel ratio is capped.
 
 **Wake word.** Set `voice.wake_word` to `hey_jarvis` (default), `alexa`, `hey_mycroft`,
 `hey_rhasspy`, or the path to your own trained openWakeWord `.onnx` file, then run

@@ -14,11 +14,14 @@ from ..logs import log
 CYAN, AMBER, DIM, GREEN, RED, RESET = "\033[96m", "\033[93m", "\033[2m", "\033[92m", "\033[91m", "\033[0m"
 
 HELP = """Commands:
-  /talk          speak now (push-to-talk)        /new      start a fresh conversation
-  /memory [q]    list or search memories          /forget N delete memory #N
-  /tools         list available tools             /status   model, memory, voice status
-  /ui            reopen the 3D interface window   /quit     exit
-Anything else is sent to JARVIS. Approve actions by typing y or n when asked."""
+  /stop            interrupt the running task       /new       start a fresh conversation
+  /model [name]    show or switch the chat model     /agents    list the HERMES security agents
+  /memory [q]      list or search memories           /forget N  delete memory #N
+  /tools           list available tools              /status    model, memory, agents, voice
+  /talk            speak now (push-to-talk)           /ui        open the 3D/web window (optional)
+  /help            this help                          /quit      exit
+Anything else is sent to JARVIS (e.g. "ask the pentest agent to assess 10.0.0.5").
+Approve actions by typing y or n when asked. Ctrl+C stops the current task; again to quit."""
 
 
 class Console:
@@ -161,6 +164,37 @@ class Console:
             return False
         if cmd == "/help":
             print(HELP)
+        elif cmd == "/stop":
+            jv.agent.cancel.set()
+            print(f"{AMBER}Interrupting the current task…{RESET}")
+        elif cmd == "/model":
+            name = arg.strip()
+            if not name:
+                print(f"  current model: {jv.cfg.get('llm.model')}")
+                try:
+                    names = [m.get("name") or m.get("model") for m in jv.llm.list_models()]
+                    if names:
+                        print(f"  installed: {', '.join(n for n in names if n)}")
+                except Exception:
+                    pass
+            else:
+                try:
+                    known = jv.llm.has_model(name)
+                except Exception:
+                    known = True   # Ollama unreachable now; let it fail at use time
+                if not known:
+                    print(f"{RED}  {name} is not installed in Ollama (run: ollama pull {name}){RESET}")
+                else:
+                    jv.cfg.set("llm.model", name)
+                    print(f"{GREEN}  chat model is now {name}{RESET} (applies to your next message)")
+        elif cmd == "/agents":
+            hermes = getattr(jv.executor.ctx, "hermes", None)
+            if hermes is None:
+                print("  HERMES is not available in this build.")
+            else:
+                print(f"{CYAN}HERMES security agents{RESET} (say \"ask the <name> agent to …\"):")
+                for role in hermes.roster():
+                    print(f"  {role.key:13s} {DIM}{role.summary}{RESET}")
         elif cmd == "/new":
             jv.agent.new_conversation()
             print("Started a new conversation.")
@@ -179,20 +213,33 @@ class Console:
         elif cmd == "/forget" and arg.strip().isdigit() and jv.memory:
             print("Forgotten." if jv.memory.forget(int(arg)) else "No such memory.")
         elif cmd == "/status":
-            print(f"  model: {jv.cfg.get('llm.model')}  tools: {len(jv.registry.enabled())}")
+            busy = "working" if jv.agent.busy.is_set() else "idle"
+            print(f"  model: {jv.cfg.get('llm.model')}   state: {busy}   tools: {len(jv.registry.enabled())}")
+            hermes = getattr(jv.executor.ctx, "hermes", None)
+            if hermes is not None:
+                print(f"  HERMES agents: {len(hermes.roster())}  (/agents to list)")
             if jv.memory:
                 print(f"  memory: {jv.memory.stats()}")
-            print(f"  voice: {'on' if self.voice else 'off'}  HUD: {self.hud.url if self.hud else 'off'}")
+            print(f"  voice: {'on' if self.voice else 'off'}   window: {self.hud.url if self.hud else 'terminal only'}")
             if self.hud and self.hud.remote_url:
                 print(f"  remote (Tailscale, private): {self.hud.remote_url}")
             if self.hud and self.hud.public_url:
                 print(f"  public (your domain, Cloudflare login): {self.hud.public_url}")
         elif cmd == "/ui":
-            if self.hud is None:
-                print("The interface is off (started with --no-hud).")
-            else:
-                from .window import open_window
-                self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
+            if self.hud is None:          # start the optional web/3D server on demand
+                try:
+                    from .hud import HudServer
+                    self.hud = HudServer(jv, self.submit, self.broker, jv.cfg.get("hud.host", "127.0.0.1"),
+                                         int(jv.cfg.get("hud.port", 7979)),
+                                         on_ptt=lambda: self.voice.ptt.set() if self.voice else None,
+                                         ask=self.ask_sync)
+                    self.hud.start()
+                except OSError as exc:
+                    print(f"{RED}  could not start the interface: {exc}{RESET}")
+                    return True
+            from .window import open_window
+            self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
+            print(f"  opened {self.hud.url}")
         elif cmd == "/talk":
             if self.voice:
                 self.voice.ptt.set()
@@ -202,12 +249,38 @@ class Console:
             print(HELP)
         return True
 
+    def _banner(self) -> None:
+        jv = self.jv
+        try:
+            from ..config import current_power_mode
+            power = current_power_mode(jv.cfg)
+        except Exception:
+            power = jv.cfg.get("permissions.auto_approve", "low")
+        hermes = getattr(jv.executor.ctx, "hermes", None)
+        agents = len(hermes.roster()) if hermes is not None else 0
+        print(f"{CYAN}┌─ JARVIS ─ local cybersecurity assistant ─────────────────────────{RESET}")
+        print(f"{CYAN}│{RESET} model {GREEN}{jv.cfg.get('llm.model')}{RESET}"
+              f"   voice {'on' if self.voice else 'off'}"
+              f"   power {power}"
+              f"   tools {len(jv.registry.enabled())}")
+        line2 = f"{CYAN}│{RESET} memory {'on' if jv.memory else 'off'}   HERMES agents {agents}"
+        if self.hud:
+            line2 += f"   window {self.hud.url}"
+        print(line2)
+        print(f"{CYAN}│{RESET} {DIM}Type a message, or /help for commands. "
+              f"Ctrl+C stops a task; again to quit.{RESET}")
+        print(f"{CYAN}└──────────────────────────────────────────────────────────────────{RESET}")
+
     # ------------------------------------------------------------------- run
     def run(self) -> None:
         jv = self.jv
         if jv.scheduler:
             jv.scheduler.start()
-        if self.want_hud and jv.cfg.get("hud.enabled", True):
+        # The terminal is primary. Start the web/3D server only when the local window was
+        # asked for (`run --hud`) or when remote access (Tailscale/your domain) is configured,
+        # so phones still work without forcing the 3D window on the PC.
+        remote_on = (str(jv.cfg.get("hud.remote", "off")) != "off") or bool(jv.cfg.get("public.enabled", False))
+        if (self.want_hud or remote_on) and jv.cfg.get("hud.enabled", True):
             from .hud import HudServer
             try:
                 self.hud = HudServer(jv, self.submit, self.broker, jv.cfg.get("hud.host", "127.0.0.1"),
@@ -216,21 +289,23 @@ class Console:
                                      ask=self.ask_sync)
                 self.hud.start()
                 if self.headless:     # output goes to a log file: never write links with tokens
-                    self.log("[ui] 3D interface running"
+                    self.log("[ui] interface server running"
                              + ("; remote links: jarvis.cmd remote status / public status"
                                 if self.hud.remote_url or self.hud.public_url else ""))
                 else:
-                    self.log(f"[ui] 3D interface: {self.hud.url}")
+                    if self.want_hud:
+                        self.log(f"[ui] 3D/web interface: {self.hud.url}")
                     if self.hud.remote_url:
                         self.log(f"[ui] from your phone (Tailscale, private): {self.hud.remote_url}")
                     if self.hud.public_url:
                         self.log(f"[ui] from anywhere (your domain, Cloudflare login): {self.hud.public_url}")
-                mode = jv.cfg.get("hud.window", "app")
-                if mode == "app":
-                    from .window import open_window
-                    self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
-                elif mode == "browser":
-                    webbrowser.open(self.hud.url)
+                if self.want_hud and not self.headless:    # open the local window only on request
+                    mode = jv.cfg.get("hud.window", "app")
+                    if mode == "app":
+                        from .window import open_window
+                        self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
+                    elif mode == "browser":
+                        webbrowser.open(self.hud.url)
             except OSError as exc:
                 self.log(f"[hud] could not start on port {jv.cfg.get('hud.port')}: {exc}")
         if self.want_voice:
@@ -242,7 +317,7 @@ class Console:
                 self.log(f"{RED}[voice] disabled: {exc}{RESET}\n"
                          f"  Run `python -m jarvis doctor` for details. Text chat still works.")
                 self.voice = None
-        print(f"{CYAN}JARVIS ready.{RESET} Model {jv.cfg.get('llm.model')}. Type /help for commands.")
+        self._banner()
         try:
             if self.headless:
                 self._wait_headless()
@@ -254,6 +329,14 @@ class Console:
                         while True:
                             time.sleep(3600)
                     self.jobs.join()  # piped input: finish what was asked before exiting
+                    break
+                except KeyboardInterrupt:
+                    # Ctrl+C interrupts a running task; a second one (nothing running) quits.
+                    if jv.agent.busy.is_set():
+                        jv.agent.cancel.set()
+                        print(f"\n{AMBER}Interrupted the current task.{RESET}")
+                        continue
+                    print("\nGoodbye.")
                     break
                 if not line:
                     # Push-to-talk: a bare Enter starts listening.

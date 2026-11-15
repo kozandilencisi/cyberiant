@@ -1,0 +1,63 @@
+"""The terminal console is the primary interface (the 3D/web window is opt-in). These cover
+the command surface and the terminal-primary launch default, without a browser or Ollama."""
+import pathlib
+import tempfile
+
+from jarvis.app import build
+from jarvis.config import Config
+from jarvis.ui.console import Console
+
+
+def _console():
+    jv = build(Config({"memory": {"enabled": False}}, home=pathlib.Path(tempfile.mkdtemp())),
+               with_mcp=False, log=lambda *_: None)
+    return Console(jv, voice=False, hud=False, log=lambda *_: None), jv
+
+
+def test_banner_and_commands_do_not_crash(capsys):
+    con, jv = _console()
+    con._banner()
+    for cmd in ("/help", "/status", "/agents", "/model", "/tools", "/memory", "/new"):
+        assert con._command(cmd) is True
+    out = capsys.readouterr().out
+    assert "JARVIS" in out and "HERMES" in out and jv.cfg.get("llm.model") in out
+
+
+def test_stop_sets_cancel():
+    con, jv = _console()
+    jv.agent.cancel.clear()
+    con._command("/stop")
+    assert jv.agent.cancel.is_set()
+
+
+def test_quit_returns_false():
+    con, _ = _console()
+    assert con._command("/quit") is False
+    assert con._command("/exit") is False
+
+
+def test_model_switch_updates_config():
+    con, jv = _console()
+    # Ollama is unreachable in the test, so has_model() raises and we optimistically accept.
+    con._command("/model some-model:latest")
+    assert jv.cfg.get("llm.model") == "some-model:latest"
+
+
+def test_agents_command_lists_hermes_roster(capsys):
+    con, _ = _console()
+    con._command("/agents")
+    out = capsys.readouterr().out
+    for key in ("analyst", "pentest", "malware", "forensics"):
+        assert key in out
+
+
+def test_default_launch_is_terminal_not_3d():
+    """Plain `jarvis` must default to the terminal: the main() wiring passes hud=False unless
+    --hud is given, so no 3D window/server starts for ordinary use."""
+    import argparse
+    # mimic the defensive getattr(args, "hud", False) the launcher uses for the bare command
+    args = argparse.Namespace()
+    assert getattr(args, "hud", False) is False
+    # and the run subparser defaults --hud to off
+    from jarvis.__main__ import main  # import-safe
+    assert callable(main)

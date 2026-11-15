@@ -73,9 +73,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="jarvis", description="Local JARVIS assistant")
     parser.add_argument("--model", help="override the chat model for this run")
     sub = parser.add_subparsers(dest="cmd")
-    run = sub.add_parser("run", help="voice + text + HUD (default)")
-    run.add_argument("--no-hud", action="store_true", help="terminal only, no 3D interface")
-    run.add_argument("--hud", action="store_true", help=argparse.SUPPRESS)
+    run = sub.add_parser("run", help="voice + terminal (the 3D/web window is opt-in)")
+    run.add_argument("--no-hud", action="store_true", help=argparse.SUPPRESS)  # default; kept for compatibility
+    run.add_argument("--hud", action="store_true", help="also open the 3D/web interface window (off by default)")
     run.add_argument("--no-voice", action="store_true")
     run.add_argument("--push-to-talk", action="store_true", help="no wake word; use /talk or the HUD button")
     run.add_argument("--headless", action="store_true", help=argparse.SUPPRESS)
@@ -317,12 +317,13 @@ def main(argv: list[str] | None = None) -> int:
         Console(jv, voice=False, hud=False).run()
         return 0
     # Plain `jarvis` (no sub-command) has no run-specific flags, so read them defensively.
+    # The terminal is the primary interface; the 3D/web window is opt-in via `run --hud`.
     if getattr(args, "push_to_talk", False):
         cfg.set("voice.wake_mode", "push_to_talk")
     if getattr(args, "hud", False):
         cfg.set("hud.enabled", True)
     Console(jv, voice=not getattr(args, "no_voice", False),
-            hud=not getattr(args, "no_hud", False),
+            hud=getattr(args, "hud", False),
             headless=getattr(args, "headless", False), parent_pid=getattr(args, "parent_pid", None)).run()
     return 0
 
