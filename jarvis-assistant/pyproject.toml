@@ -31,7 +31,7 @@ jarvis = "jarvis.__main__:main"
 include = ["jarvis*"]
 
 [tool.setuptools.package-data]
-jarvis = ["ui/hud.html", "ui/static/*.js", "security/data/knowledge/*.md"]
+jarvis = ["ui/hud.html", "ui/lite.html", "ui/static/*.js", "security/data/knowledge/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

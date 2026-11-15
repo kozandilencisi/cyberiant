@@ -24,7 +24,8 @@ from ..logs import log
 from . import remote
 from .public import DeviceKeys, PublicPolicy
 
-HTML_PATH = Path(__file__).with_name("hud.html")
+HTML_PATH = Path(__file__).with_name("hud.html")     # the 3D/WebGL interface
+LITE_PATH = Path(__file__).with_name("lite.html")    # the lightweight chat interface (default)
 STATIC_DIR = Path(__file__).with_name("static")
 _STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 _FORWARD = {"user", "token", "assistant", "state", "tool_start", "tool_end", "tool_denied",
@@ -357,7 +358,9 @@ class HudServer:
                     return self._forbidden()
                 if path == "/":
                     token = hud.zone_token(self.zone)
-                    html = HTML_PATH.read_text(encoding="utf-8") \
+                    page = LITE_PATH if str(hud.cfg.get("hud.ui", "lite")).lower() != "3d" \
+                        and LITE_PATH.exists() else HTML_PATH
+                    html = page.read_text(encoding="utf-8") \
                         .replace("__STATICQ__", f"?t={token}" if self.zone == "local" else "") \
                         .replace("__TOKEN__", token).replace("__ZONE__", self.zone)
                     cookie = None

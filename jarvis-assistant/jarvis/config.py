@@ -109,7 +109,8 @@ DEFAULTS: dict[str, Any] = {
         "task_timeout": 900,
     },
     "hud": {
-        "enabled": True,          # the 3D interface; `jarvis run --no-hud` for terminal only
+        "ui": "lite",             # "lite" = lightweight chat page (default); "3d" = WebGL core
+        "enabled": True,          # the web interface server; `jarvis run --hud` opens the window
         "window": "app",          # app (chromeless Edge/Chrome window) | browser | none
         "remote": "off",          # off | tailscale  (private to your tailnet via Tailscale Serve)
         "tailscale_users": [],    # e.g. ["you@gmail.com"]; empty = the PC owner's login; ["*"] = anyone

@@ -99,10 +99,11 @@ mode. Commands: `/help`, `/stop` (interrupt the running task — or Ctrl+C), `/m
 `/memory`, `/tools`, `/new`, `/talk`, `/ui` (open the optional window), `/quit`. Approve
 actions by typing `y`/`n` (or saying "yes"/"confirm").
 
-**Optional 3D/web window.** `.\jarvis.cmd run --hud` (or `/ui`) opens a chromeless Edge "app"
-window with a Three.js holographic core — nice to look at, but off by default so it never
-competes with the model for your 6 GB GPU. The same lightweight server also backs phone/remote
-access when you turn it on. Rendering pauses when hidden and the pixel ratio is capped.
+**Optional web window.** `.\jarvis.cmd run --hud` (or `/ui`) opens a chromeless Edge "app"
+window showing a **lightweight, modern chat UI** (plain HTML/CSS/JS — no WebGL, so it barely
+touches the GPU). The same window is what your phone sees over remote access. It is off by
+default; the terminal is enough for daily use. Prefer the old Three.js holographic core? Set
+`hud.ui = "3d"` in `config.toml`.
 
 **Wake word.** Set `voice.wake_word` to `hey_jarvis` (default), `alexa`, `hey_mycroft`,
 `hey_rhasspy`, or the path to your own trained openWakeWord `.onnx` file, then run
