@@ -148,6 +148,23 @@ retrieval, not by guessing. New knowledge is usable immediately (no retraining).
 What you can say: "learn now", "what do you know about Kerberoasting?", "ask security how do
 I harden SSH?", "teach jarvis: <fact/correction>", "show the knowledge dashboard".
 
+### External learning resources (real-world reports)
+
+JARVIS can pull curated public collections of **real disclosed vulnerability reports** for
+self-study. The built-in one is
+[`reddelexc/hackerone-reports`](https://github.com/reddelexc/hackerone-reports) — the top
+disclosed HackerOne bug-bounty reports grouped by vulnerability type (SSRF, IDOR, XSS, …),
+which pairs naturally with the `bug-bounty-methodology` skill.
+
+- `jarvis knowledge resources` lists them; `jarvis knowledge pull hackerone-reports` fetches
+  and indexes one (or say "learn from the hackerone reports"). Add `--all` for every file.
+- You can pull any `https://github.com/<owner>/<repo>` of markdown this way.
+- **Safety:** markdown/text is read **only** — repo code (e.g. `*.py`) is ignored and never
+  run; cloning uses a fixed-argument shallow `git clone` (no repo hooks), with an in-memory
+  archive fallback. Everything pulled is stored at **community trust (untrusted)**: it
+  improves retrieval only and is **never** used for model training. Only `github.com` HTTPS
+  URLs are accepted, so it can't be aimed at an internal host.
+
 Optional model fine-tuning (LoRA/QLoRA) is a separate, human-gated, GPU/cloud step — see
 [docs/TRAINING.md](TRAINING.md). It is never automatic and never swaps your model without
 passing an evaluation.

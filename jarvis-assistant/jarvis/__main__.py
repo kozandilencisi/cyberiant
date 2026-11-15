@@ -108,8 +108,13 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("mode", nargs="?", choices=["show", "safe", "careful", "balanced"],
                     default="show", help="default: show the current mode")
     kn = sub.add_parser("knowledge", help="the cybersecurity knowledge base (RAG)")
-    kn.add_argument("action", nargs="?", choices=["seed", "stats"], default="stats",
-                    help="seed = load the bundled curated references; stats = show size")
+    kn.add_argument("action", nargs="?", choices=["seed", "stats", "resources", "pull"],
+                    default="stats",
+                    help="seed = bundled curated refs; stats = size; resources = list learning "
+                         "resources; pull <name> = fetch a resource (e.g. hackerone-reports)")
+    kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'")
+    kn.add_argument("--all", action="store_true", help="with pull: index every doc, not just the "
+                    "high-value subset")
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
     hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
     hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
@@ -188,6 +193,27 @@ def main(argv: list[str] | None = None) -> int:
                   f"({res['verified']} verified).")
             print("Embeddings fill in when Ollama is reachable; keyword search works now. "
                   "Ask things with: jarvis ask \"ask security how do I prevent SSRF?\"")
+        elif args.action == "resources":
+            from .security.resources import list_resources
+            print("External security learning resources (pull with: jarvis knowledge pull <name>):\n")
+            for name, meta in list_resources().items():
+                print(f"  {name}\n      {meta['title']}\n      {meta['url']}\n      {meta['note']}")
+            print("\nPulled content is untrusted (community trust): it improves retrieval only, "
+                  "never model training.")
+        elif args.action == "pull":
+            from .security.resources import pull_resource
+            if not args.name:
+                print('Usage: jarvis knowledge pull <name|github-url>   (see: jarvis knowledge resources)')
+                return 2
+            try:
+                res = pull_resource(kb, args.name, all_files=args.all, progress=lambda s: print(s))
+            except (ValueError, RuntimeError) as exc:
+                print(f"Could not pull: {exc}")
+                return 1
+            print(f"\nIndexed {res['files_indexed']} docs from {res['resource']} "
+                  f"({res['added']} new passages, {res['skipped']} already present) as "
+                  f"untrusted community-trust learning material. Knowledge base now holds "
+                  f"{res['knowledge_chunks']} passages.\nRetrieval only — never used for training.")
         else:
             st = kb.stats()
             print(f"Knowledge base: {st['chunks']} passages, {st['verified']} verified, "

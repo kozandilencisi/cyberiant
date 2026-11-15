@@ -499,6 +499,36 @@ def seed_security_knowledge(ctx: ToolContext) -> dict:
     return seed_knowledge(_kb(ctx), Path(__file__).resolve().parents[2], progress=say)
 
 
+@tool("List the external security learning resources JARVIS can pull into its knowledge base "
+      "(e.g. 'hackerone-reports', a library of real disclosed bug-bounty reports by bug type).",
+      risk=Risk.SAFE, group="security")
+def list_learning_resources(ctx: ToolContext) -> dict:
+    from ..security.resources import list_resources
+    return {"resources": [{"name": k, "title": v["title"], "url": v["url"], "about": v["note"]}
+                          for k, v in list_resources().items()],
+            "note": "Pull one with learn_from_resource. Pulled content is untrusted external "
+                    "material (community trust): it improves retrieval only, never training."}
+
+
+@tool("Pull a curated external security learning resource into the knowledge base — a "
+      "registered name like 'hackerone-reports' (real disclosed bug-bounty reports), or a "
+      "https://github.com/<owner>/<repo> URL. Indexes markdown/text ONLY and NEVER runs any "
+      "code from it; the content is treated as untrusted.", risk=Risk.MEDIUM, taints=True,
+      group="security", params={
+          "resource": "a registered resource name or a https://github.com/<owner>/<repo> URL",
+          "all_files": "index every doc, not just the high-value subset (default false)"},
+      describe=lambda a: f"Fetch and index learning resource "
+                         f"'{a.get('resource','hackerone-reports')}' (markdown only, no code run)")
+def learn_from_resource(ctx: ToolContext, resource: str = "hackerone-reports",
+                        all_files: bool = False) -> dict:
+    from ..security.resources import pull_resource
+    say = ctx.say or (lambda _s: None)
+    try:
+        return pull_resource(_kb(ctx), resource, all_files=all_files, progress=say)
+    except (ValueError, RuntimeError) as exc:
+        raise ToolError(str(exc)) from None
+
+
 @tool("Show the cybersecurity knowledge-base dashboard: size, what areas are covered, how "
       "much is verified, the latest indexed items and the recent learning history.",
       risk=Risk.SAFE, taints=True, group="security")
