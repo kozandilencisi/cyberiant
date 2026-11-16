@@ -13,6 +13,22 @@ JARVIS gets smarter at security in three ways, from safest/fastest to heaviest:
 For almost everything, RAG is enough and is what runs continuously. Fine-tuning is a bonus
 for when you want the base model itself to "know" your verified material.
 
+## Easiest: one local command (6 GB GPU, no cloud)
+
+```
+pip install "unsloth[cu121]" trl datasets      # once, on the Windows PC with the GPU
+jarvis learn train
+```
+
+`jarvis learn train` does the whole thing locally and **honestly**: it builds the verified
+dataset, **unloads the chat model to free VRAM**, QLoRA-fine-tunes a small **1.5B** base
+(`unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit`, short sequence length — sized to fit ~6 GB),
+exports a **GGUF**, imports it into Ollama as `jarvis-sec:ft`, evaluates it against your
+current model, and **adopts it only if it measurably improves** (with a backup to roll back).
+A 1.5B QLoRA on a 6 GB GTX 1660 Ti is *tight* — close other GPU apps; if it runs out of
+memory it fails cleanly and says so (it never pretends it trained). Set
+`learning.train_base` to pick a different base. Everything below is the manual version.
+
 ## Why fine-tuning is gated, not automatic
 
 - Training on auto-collected internet text and swapping the model unattended is a

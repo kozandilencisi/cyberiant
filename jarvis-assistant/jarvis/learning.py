@@ -30,7 +30,9 @@ STATUS_FILE = "learning-status.json"
 PAUSE_FILE = "learning.paused"            # presence = paused (survives restarts)
 LOCK_FILE = "learning.lock"
 MIN_DISK_GB = 1.0                         # skip a cycle if the disk is nearly full
-TRAIN_MIN_VRAM_MB = 7000                  # QLoRA of a ~4B needs more than a 6 GB card has
+# A small 4-bit base that can be QLoRA-tuned on a 6 GB card (Qwen family, matches the chat model).
+DEFAULT_TRAIN_BASE = "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit"
+CANDIDATE_MODEL = "jarvis-sec:ft"         # the fine-tuned model imported into Ollama
 
 
 # ------------------------------------------------------------------ hardware
@@ -57,16 +59,30 @@ def hardware_snapshot() -> dict:
     return snap
 
 
-def training_feasible(vram_total_mb: int | None) -> tuple[bool, str]:
-    """Whether a local QLoRA fine-tune of a small base is realistic on this GPU."""
+def _params_b(base: str) -> float:
+    """Billions of parameters inferred from a base-model name (default 1.5)."""
+    import re
+    m = re.search(r"(\d+(?:\.\d+)?)\s*[bB]\b", base or "")
+    return float(m.group(1)) if m else 1.5
+
+
+def training_feasible(vram_total_mb: int | None, params_b: float = 1.5) -> tuple[bool, str]:
+    """Whether a local QLoRA fine-tune of a ~params_b base is realistic on this GPU. Honest:
+    a 1.5B QLoRA can be *attempted* on a 6 GB card but is tight and may still OOM; a 4B cannot."""
     if not vram_total_mb:
-        return False, ("no usable NVIDIA GPU detected — local fine-tuning needs a CUDA GPU. "
-                       "Build the dataset here and train on a cloud GPU (see docs/TRAINING.md).")
-    if vram_total_mb < TRAIN_MIN_VRAM_MB:
-        return False, (f"{vram_total_mb} MB VRAM is below the ~{TRAIN_MIN_VRAM_MB} MB a QLoRA run "
-                       "of a 4B model needs. Options: fine-tune a ~1.5B base, or use a cloud GPU. "
-                       "Dataset generation and evaluation still run locally; see docs/TRAINING.md.")
-    return True, f"{vram_total_mb} MB VRAM: a small-base QLoRA run is feasible."
+        return False, ("no usable NVIDIA GPU detected — QLoRA needs a CUDA GPU. Dataset "
+                       "generation and evaluation still run locally (see docs/TRAINING.md).")
+    need = int(params_b * 1200 + 3000)     # ~1.5B->4800, 3B->6600, 4B->7800 MB
+    if vram_total_mb < need:
+        return False, (f"{vram_total_mb} MB VRAM is below ~{need} MB for a QLoRA run of a "
+                       f"~{params_b:g}B model. Use a smaller base (learning.train_base) — a 1.5B "
+                       "fits a 6 GB card.")
+    tight = vram_total_mb < need + 1500
+    note = (f"{vram_total_mb} MB VRAM: a ~{params_b:g}B QLoRA run is feasible"
+            + (" but tight — JARVIS unloads its chat model first and uses a short sequence length; "
+               "close other GPU apps. If it still runs out of memory it fails cleanly, not silently."
+               if tight else "."))
+    return True, note
 
 
 # ------------------------------------------------------------------ status file
@@ -191,48 +207,73 @@ def generate_dataset(cfg, *, verified_only: bool = True) -> dict:
 
 
 def run_training(cfg, llm, log=print) -> dict:
-    """Honest local fine-tuning entry point. Builds the dataset, baselines the current model,
-    checks the hardware, and only attempts QLoRA when the GPU can realistically do it. Never
-    reports success unless a model was actually produced and imported into Ollama."""
+    """Fully-local fine-tuning: build dataset → free VRAM → QLoRA a ~1.5B base → export GGUF →
+    import into Ollama → evaluate vs the current model → adopt only if it improves.
+
+    Honest throughout: it reports exactly how far it got. It NEVER says a model was trained or
+    deployed unless train_lora actually produced a GGUF and Ollama actually imported it."""
+    base = str(cfg.get("learning.train_base", "")).strip() or DEFAULT_TRAIN_BASE
     hw = hardware_snapshot()
-    feasible, why = training_feasible(hw.get("vram_total_mb"))
+    feasible, why = training_feasible(hw.get("vram_total_mb"), _params_b(base))
     manifest = generate_dataset(cfg)
-    result = {"dataset": manifest, "hardware": hw, "feasible": feasible, "note": why}
+    result = {"dataset": manifest, "hardware": hw, "feasible": feasible, "base": base, "note": why}
     if manifest.get("examples", 0) < 20:
         result["status"] = "not_enough_data"
-        result["note"] = ("Fewer than 20 verified training examples. Run the learning service "
-                          "longer (and 'jarvis knowledge seed') so the verified set grows.")
+        result["note"] = ("Fewer than 20 verified training examples. Run 'jarvis knowledge seed' "
+                          "and let the learning service run so the verified set grows.")
         return result
     if not feasible:
         result["status"] = "hardware_insufficient"
         return result
-    # Capable GPU: run the real QLoRA pipeline (heavy; Unsloth + GPU). train_lora.main returns
-    # 0 only when a model was actually produced, and 2 when deps/GPU are missing — we report
-    # exactly that, never a success we didn't get.
+
+    # Free the GPU: unload the chat + embedding models so QLoRA has the VRAM.
+    for m in {cfg.get("llm.model"), cfg.get("llm.embed_model")} - {None, ""}:
+        try:
+            llm.unload(m)
+        except Exception:
+            pass
+
     from .security.training import train_lora
     out_dir = cfg.home / "training" / "run"
     argv = ["--dataset", str(cfg.home / "training" / "security.jsonl"), "--out", str(out_dir),
-            "--merge-16bit"]
-    base = str(cfg.get("learning.train_base", "")).strip()
-    if base:
-        argv += ["--base", base]
-    log("Starting local QLoRA fine-tuning (GPU; this can take a while)…")
+            "--base", base, "--max-seq", "512", "--batch", "1", "--grad-accum", "8",
+            "--epochs", "1", "--gguf"]
+    log(f"Fine-tuning {base} locally (QLoRA, GPU). This can take a while…")
     try:
         rc = train_lora.main(argv)
-    except Exception as exc:
+    except Exception as exc:                       # e.g. CUDA OOM — fails cleanly, not faked
         result["status"] = "training_failed"
-        result["error"] = str(exc)
-        log(f"Training failed: {exc}")
+        result["error"] = str(exc)[:300]
+        log(f"Training failed: {result['error']}")
         return result
-    if rc == 0:
-        result["status"] = "trained"
-        result["train"] = {"adapter_dir": str(out_dir),
-                           "next": "convert the merged model to GGUF and import to Ollama "
-                                   "(see docs/TRAINING.md), then adopt_if_better evaluates it."}
-    else:
+    if rc == 2:
         result["status"] = "training_not_run"
-        result["note"] = ("training dependencies or a CUDA GPU were not available (Unsloth needs "
-                          "them). Build on a cloud GPU; see docs/TRAINING.md.")
+        result["note"] = ("training dependencies or a CUDA GPU were not available. On the PC: "
+                          "pip install 'unsloth[cu121]' trl datasets  (see docs/TRAINING.md).")
+        return result
+    # Locate the GGUF the trainer produced.
+    gguf = next(iter(sorted((out_dir.parent / (out_dir.name + "-gguf")).glob("*.gguf"))), None) \
+        if (out_dir.parent / (out_dir.name + "-gguf")).is_dir() else None
+    if rc == 3 or gguf is None:
+        result["status"] = "trained_no_gguf"
+        result["note"] = ("QLoRA finished but GGUF export did not (llama.cpp build can fail on "
+                          "Windows). The trained model is under " + str(out_dir) + "; convert it "
+                          "to GGUF manually, then: jarvis learn train again to import it.")
+        return result
+
+    # Import into Ollama and evaluate vs the current model; adopt only if it wins.
+    from .security.training import integrate
+    try:
+        integrate.import_gguf(CANDIDATE_MODEL, str(gguf), out_dir / "modelfile")
+        log(f"Imported fine-tuned model into Ollama as {CANDIDATE_MODEL}; evaluating…")
+        adopt = integrate.adopt_if_better(cfg, llm, CANDIDATE_MODEL, progress=lambda s: log("  " + s))
+        result["status"] = "deployed_adopted" if adopt.get("adopted") else "deployed_kept"
+        result["deploy"] = {"ollama_model": CANDIDATE_MODEL, "gguf": str(gguf), **adopt}
+        result["note"] = adopt.get("note", "")
+    except Exception as exc:
+        result["status"] = "import_failed"
+        result["error"] = str(exc)[:300]
+        result["note"] = f"Trained and produced GGUF ({gguf}), but importing into Ollama failed."
     return result
 
 

@@ -210,15 +210,23 @@ def main(argv: list[str] | None = None) -> int:
             print("Learning resumed."); return 0
         if a == "train":
             from .llm import Ollama
-            print("Preparing a local fine-tune (dataset + hardware check)…")
+            print("Local fine-tune: dataset -> hardware check -> QLoRA -> GGUF -> import -> evaluate.")
             res = learning.run_training(cfg, Ollama(cfg.get("llm.host")), log=print)
-            st = res.get("status", "?")
             ds = res.get("dataset", {})
-            print(f"\nstatus: {st}")
-            print(f"dataset: {ds.get('examples', 0)} examples -> {ds.get('dataset', '')}")
-            print(f"note: {res.get('note', '')}")
-            if res.get("train"):
-                print(f"training run: {res['train']}")
+            print(f"\nstatus : {res.get('status', '?')}")
+            print(f"base   : {res.get('base', '')}")
+            print(f"dataset: {ds.get('examples', 0)} verified examples -> {ds.get('dataset', '')}")
+            print(f"note   : {res.get('note', '')}")
+            dep = res.get("deploy")
+            if dep:
+                print(f"deployed into Ollama as: {dep.get('ollama_model')}")
+                print(f"  adopted as default    : {dep.get('adopted')}  ({dep.get('reason', '')})")
+                b, c = dep.get("base", {}), dep.get("candidate", {})
+                if b or c:
+                    print(f"  eval score (now->new) : {b.get('avg_score')} -> {c.get('avg_score')}"
+                          f"   passed: {b.get('passed')} -> {c.get('passed')}")
+            if res.get("error"):
+                print(f"error  : {res['error']}")
             return 0
         # ---- read-only views ----
         if a == "status":

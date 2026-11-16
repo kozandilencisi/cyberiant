@@ -16,10 +16,13 @@ def _cfg(tmp_path):
 
 
 def test_training_feasibility_is_honest():
-    assert L.training_feasible(None)[0] is False          # no GPU
-    assert L.training_feasible(6144)[0] is False           # a 6 GB 1660 Ti cannot QLoRA a 4B
-    assert "cloud" in L.training_feasible(6144)[1].lower()
-    assert L.training_feasible(12000)[0] is True           # a bigger card can
+    assert L.training_feasible(None)[0] is False                    # no GPU
+    assert L.training_feasible(6144, params_b=4)[0] is False        # a 6 GB card cannot QLoRA a 4B
+    ok, note = L.training_feasible(6144, params_b=1.5)              # but a 1.5B is attemptable
+    assert ok is True and ("tight" in note.lower() or "oom" in note.lower())
+    assert L.training_feasible(3000, params_b=1.5)[0] is False      # too little even for 1.5B
+    assert L._params_b("unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit") == 1.5
+    assert L._params_b("something-4B-foo") == 4
 
 
 def test_hardware_snapshot_keys():
@@ -56,30 +59,51 @@ def test_learned_today_and_cves(tmp_path):
     assert any(c["cve"] == "CVE-2021-44228" for c in cves)
 
 
+class _FakeLLM:
+    def unload(self, m): pass
+
+
 def test_run_training_gates_on_data_then_hardware(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     # too little data -> not_enough_data (regardless of hardware)
     monkeypatch.setattr(L, "generate_dataset", lambda c, **k: {"examples": 3})
-    r = L.run_training(cfg, None, log=lambda *_: None)
+    r = L.run_training(cfg, _FakeLLM(), log=lambda *_: None)
     assert r["status"] == "not_enough_data"
-    # enough data but no capable GPU -> hardware_insufficient, never "trained"
+    # enough data but too little VRAM even for 1.5B -> hardware_insufficient, never "trained"
     monkeypatch.setattr(L, "generate_dataset", lambda c, **k: {"examples": 200})
-    monkeypatch.setattr(L, "hardware_snapshot", lambda: {"vram_total_mb": 6144})
-    r = L.run_training(cfg, None, log=lambda *_: None)
-    assert r["status"] == "hardware_insufficient" and "trained" not in r.get("status", "")
+    monkeypatch.setattr(L, "hardware_snapshot", lambda: {"vram_total_mb": 3000})
+    r = L.run_training(cfg, _FakeLLM(), log=lambda *_: None)
+    assert r["status"] == "hardware_insufficient"
 
 
-def test_run_training_reports_real_result_on_capable_gpu(tmp_path, monkeypatch):
+def test_run_training_full_pipeline_statuses(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     monkeypatch.setattr(L, "generate_dataset", lambda c, **k: {"examples": 200})
     monkeypatch.setattr(L, "hardware_snapshot", lambda: {"vram_total_mb": 16000})
     import jarvis.security.training.train_lora as tl
-    monkeypatch.setattr(tl, "main", lambda argv: 0)        # a real run that succeeded
-    r = L.run_training(cfg, None, log=lambda *_: None)
-    assert r["status"] == "trained" and r["train"]["adapter_dir"]
-    monkeypatch.setattr(tl, "main", lambda argv: 2)        # deps/GPU missing -> not run (not faked)
-    r2 = L.run_training(cfg, None, log=lambda *_: None)
-    assert r2["status"] == "training_not_run"
+    import jarvis.security.training.integrate as integ
+
+    # deps/GPU missing -> training_not_run (never faked as success)
+    monkeypatch.setattr(tl, "main", lambda argv: 2)
+    assert L.run_training(cfg, _FakeLLM(), log=lambda *_: None)["status"] == "training_not_run"
+
+    # trained but GGUF export failed -> trained_no_gguf
+    monkeypatch.setattr(tl, "main", lambda argv: 3)
+    assert L.run_training(cfg, _FakeLLM(), log=lambda *_: None)["status"] == "trained_no_gguf"
+
+    # trained + GGUF present + imported + evaluated -> deployed (adopted only if it wins)
+    def fake_train(argv):
+        d = cfg.home / "training" / "run-gguf"; d.mkdir(parents=True, exist_ok=True)
+        (d / "model.Q4_K_M.gguf").write_bytes(b"GGUF")
+        return 0
+    monkeypatch.setattr(tl, "main", fake_train)
+    monkeypatch.setattr(integ, "import_gguf", lambda name, gguf, d: {"candidate": name})
+    monkeypatch.setattr(integ, "adopt_if_better", lambda cfg, llm, name, **k: {
+        "adopted": True, "reason": "candidate wins", "base": {"avg_score": 0.5, "passed": 3},
+        "candidate": {"avg_score": 0.7, "passed": 4}, "note": "adopted"})
+    r = L.run_training(cfg, _FakeLLM(), log=lambda *_: None)
+    assert r["status"] == "deployed_adopted"
+    assert r["deploy"]["ollama_model"] == L.CANDIDATE_MODEL and r["deploy"]["adopted"] is True
 
 
 def test_daemon_is_single_instance(tmp_path):

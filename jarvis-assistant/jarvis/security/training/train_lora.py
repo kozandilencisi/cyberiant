@@ -26,15 +26,17 @@ import sys
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="QLoRA fine-tune a base model on the security dataset (GPU).")
     p.add_argument("--dataset", required=True, help="JSONL from dataset.build_dataset (chat format)")
-    p.add_argument("--base", default="unsloth/Qwen2.5-3B-Instruct-bnb-4bit",
-                   help="a 4-bit base that fits your VRAM")
+    p.add_argument("--base", default="unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit",
+                   help="a small 4-bit base that fits a 6 GB card (default: Qwen2.5-1.5B)")
     p.add_argument("--out", default="adapter", help="output dir for the LoRA adapter")
-    p.add_argument("--max-seq", type=int, default=1024)
+    p.add_argument("--max-seq", type=int, default=512)     # frugal: fits a 6 GB GPU
     p.add_argument("--epochs", type=int, default=1)
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--grad-accum", type=int, default=8)
     p.add_argument("--lr", type=float, default=2e-4)
     p.add_argument("--merge-16bit", action="store_true", help="also save a merged fp16 model (for GGUF)")
+    p.add_argument("--gguf", action="store_true", help="also export a GGUF (q4_k_m) Ollama can import")
+    p.add_argument("--gguf-quant", default="q4_k_m")
     args = p.parse_args(argv)
 
     try:
@@ -83,6 +85,15 @@ def main(argv=None) -> int:
     if args.merge_16bit:
         model.save_pretrained_merged(args.out + "-merged", tokenizer, save_method="merged_16bit")
         print(f"Merged fp16 model saved to {args.out}-merged (convert to GGUF with llama.cpp).")
+    if args.gguf:
+        # Unsloth merges + converts to GGUF via llama.cpp, which Ollama can import directly.
+        try:
+            model.save_pretrained_gguf(args.out + "-gguf", tokenizer, quantization_method=args.gguf_quant)
+            print(f"GGUF saved under {args.out}-gguf (import into Ollama with a Modelfile).")
+        except Exception as exc:                           # llama.cpp build can fail on Windows
+            print(f"GGUF export failed ({str(exc)[:160]}). The trained model is still saved; "
+                  "convert it to GGUF manually with llama.cpp (see docs/TRAINING.md).", file=sys.stderr)
+            return 3                                        # trained, but no GGUF produced
     return 0
 
 
