@@ -84,7 +84,8 @@ Two optional one-time choices:
 | Authorized lab pentest | ask: "authorize the host 192.168.56.101 (my lab), then run a pentest on it"; say "stop" to halt |
 | Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name>`; ask: "ask security how do I prevent SSRF?" |
 | Threat intel + learning | ask: "learn now", "what's trending in ransomware", "learn from the hackerone reports" |
-| Continuous research (background) | `.\jarvis.cmd research on` (`off`, `status`, `now`); or `/research on` in the terminal |
+| Continuous research (in-app) | `.\jarvis.cmd research on` (`off`, `status`, `now`); or `/research on` in the terminal |
+| 24/7 self-education service (headless, auto-start) | `.\jarvis.cmd learn install` then `learn start`; `learn status \| today \| news \| cves \| training \| train \| pause \| resume` |
 | How much runs without asking | `.\jarvis.cmd power show \| safe \| careful \| balanced` |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |

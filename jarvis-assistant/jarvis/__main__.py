@@ -118,6 +118,10 @@ def main(argv: list[str] | None = None) -> int:
     rs = sub.add_parser("research", help="continuous security research (refresh feeds + CVEs)")
     rs.add_argument("action", nargs="?", choices=["status", "on", "off", "now"], default="status",
                     help="on/off = enable/disable the background loop; now = run one cycle")
+    ln = sub.add_parser("learn", help="the 24/7 self-education service (status, control, training)")
+    ln.add_argument("action", nargs="?", default="status", choices=[
+        "status", "today", "news", "cves", "training", "agents", "pause", "resume",
+        "run", "install", "uninstall", "start", "stop", "train"])
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
     hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
     hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
@@ -177,6 +181,99 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         cfg.ensure_dirs()
         print(apply_power_mode(cfg, args.mode))
+        return 0
+    if cmd == "learn":
+        from . import learning
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        a = args.action
+        if a == "run":
+            from .logs import setup_logging
+            setup_logging(cfg.home)
+            print("Self-education service running (Ctrl+C to stop). Logs in", cfg.home / "logs")
+            try:
+                return learning.LearningDaemon(cfg).run()
+            except KeyboardInterrupt:
+                return 0
+        if a in ("install", "uninstall", "start", "stop"):
+            from . import service
+            if a == "install":
+                return service.install_learning(cfg)
+            if a == "uninstall":
+                return service.uninstall_learning(cfg)
+            return service.control_learning(cfg, a)
+        if a == "pause":
+            learning.set_paused(cfg, True); print("Learning paused (jarvis learn resume to continue)."); return 0
+        if a == "resume":
+            from .config import persist_setting
+            learning.set_paused(cfg, False); persist_setting(cfg, "research.enabled", True)
+            print("Learning resumed."); return 0
+        if a == "train":
+            from .llm import Ollama
+            print("Preparing a local fine-tune (dataset + hardware check)…")
+            res = learning.run_training(cfg, Ollama(cfg.get("llm.host")), log=print)
+            st = res.get("status", "?")
+            ds = res.get("dataset", {})
+            print(f"\nstatus: {st}")
+            print(f"dataset: {ds.get('examples', 0)} examples -> {ds.get('dataset', '')}")
+            print(f"note: {res.get('note', '')}")
+            if res.get("train"):
+                print(f"training run: {res['train']}")
+            return 0
+        # ---- read-only views ----
+        if a == "status":
+            s = learning.status_snapshot(cfg)
+            hw = s["hardware"]
+            print("JARVIS self-education service")
+            print(f"  service running : {'yes' if s['service_running'] else 'no'}"
+                  f"   enabled: {s['learning_enabled']}   paused: {s['paused']}")
+            print(f"  cycle           : every {s['cycle_minutes']} min"
+                  f"   cycles run: {s.get('cycles_run') or 0}   last: {s.get('last_cycle_at') or 'never'}")
+            k = s.get("knowledge", {})
+            print(f"  knowledge base  : {k.get('passages', 0)} passages, {k.get('verified', 0)} verified")
+            print(f"  learned today   : {s.get('today', {}).get('added_24h', 0)} new passages")
+            print(f"  hardware        : {hw.get('gpu') or 'no GPU'} "
+                  f"{hw.get('vram_total_mb') or '?'}MB VRAM, {hw.get('ram_gb') or '?'}GB RAM, "
+                  f"{hw.get('disk_free_gb') or '?'}GB free")
+            print(f"  training        : {'feasible' if s['training']['feasible_on_this_gpu'] else 'not on this GPU'}"
+                  f" — {s['training']['note']}")
+            if s.get("errors_recent"):
+                print("  recent issues   : " + "; ".join(s["errors_recent"][-3:]))
+        elif a == "today":
+            t = learning.learned_today(cfg)
+            print(f"Indexed in the last 24h: {t['added_24h']} passages")
+            for r in t["recent"]:
+                print(f"  - {r['title']}  [{r['area'] or 'general'}]")
+        elif a == "cves":
+            cves = learning.recent_cves(cfg)
+            print("Recent CVEs in the knowledge base:" if cves else "No CVEs indexed yet (run: jarvis learn start).")
+            for c in cves:
+                print(f"  {c['cve']}  ({c['source']})  {c['title']}")
+        elif a == "news":
+            from .security.threatintel import ThreatIntel
+            ti = ThreatIntel(cfg.security_db, cfg.threat_feeds_path)
+            items = ti.latest(limit=12)
+            print("Latest security news (from your threat feeds):" if items
+                  else "No feed items yet (run: jarvis learn start, or jarvis research now).")
+            for it in items:
+                print(f"  - {it.get('title', '')}  ({it.get('feed', '')})")
+        elif a == "training":
+            s = learning.status_snapshot(cfg, with_kb=False)
+            ds = (s.get("training") or {}).get("dataset") or {}
+            print(f"Training: {'feasible on this GPU' if s['training']['feasible_on_this_gpu'] else 'not feasible on this GPU'}")
+            print(f"  {s['training']['note']}")
+            print(f"  last dataset: {ds.get('examples', 0)} verified examples"
+                  + (f" ({ds.get('built')})" if ds.get("built") else ""))
+            print("  run a fine-tune (hardware-gated):  jarvis learn train")
+        elif a == "agents":
+            from .hermes.orchestrator import Hermes
+            from .tools.registry import load_builtin_tools
+            load_builtin_tools()
+            s = learning.status_snapshot(cfg, with_kb=False)
+            print(f"Research service: {'running' if s['service_running'] else 'stopped'}; "
+                  f"HERMES specialist agents:")
+            for r in Hermes.roster():
+                print(f"  {r.key:13s} {r.name}")
         return 0
     if cmd == "research" and args.action in ("status", "on", "off"):
         from .config import persist_setting

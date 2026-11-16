@@ -153,9 +153,17 @@ DEFAULTS: dict[str, Any] = {
         # new intel + CVEs into the knowledge base, in the background, while JARVIS runs.
         # Off by default (it makes outbound requests); turn on with `jarvis research on`.
         "enabled": False,
-        "interval_hours": 6,        # how often a cycle runs
+        "interval_hours": 6,        # how often a cycle runs (in-app loop, while chatting)
         "max_cves": 15,             # CVEs to fetch NVD detail for per cycle (hardware-aware)
         "first_delay_seconds": 120,  # wait after startup before the first cycle
+    },
+    "learning": {
+        # The standalone 24/7 self-education service (`jarvis learn run`, auto-started with
+        # `jarvis learn install`). It runs headless, refreshing feeds + CVEs on this cadence
+        # and regenerating the (verified-only) training dataset daily. Training itself stays a
+        # deliberate, hardware-checked step (`jarvis learn train`) — never automatic.
+        "cycle_minutes": 60,        # how often the background service runs a research cycle
+        "train_base": "",           # optional base model for fine-tuning (default: a small one)
     },
     "mcp_servers": [],
 }

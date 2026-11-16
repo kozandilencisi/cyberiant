@@ -36,11 +36,13 @@ def _python(windowless: bool = True) -> str:
     return str(exe)
 
 
-def task_xml(user: str, python: str, workdir: str, delay_seconds: int = 30) -> str:
+def task_xml(user: str, python: str, workdir: str, delay_seconds: int = 30,
+             args: str = "-m jarvis supervise",
+             description: str = "Starts the JARVIS assistant at sign-in and keeps it running.") -> str:
     """Task Scheduler definition: at your sign-in, as you, restarted if it stops."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Starts the JARVIS assistant at sign-in and keeps it running.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>{escape(description)}</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>{escape(user)}</UserId><Delay>PT{int(delay_seconds)}S</Delay></LogonTrigger>
   </Triggers>
@@ -65,10 +67,55 @@ def task_xml(user: str, python: str, workdir: str, delay_seconds: int = 30) -> s
     <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
   </Settings>
   <Actions Context="Author">
-    <Exec><Command>{escape(python)}</Command><Arguments>-m jarvis supervise</Arguments><WorkingDirectory>{escape(workdir)}</WorkingDirectory></Exec>
+    <Exec><Command>{escape(python)}</Command><Arguments>{escape(args)}</Arguments><WorkingDirectory>{escape(workdir)}</WorkingDirectory></Exec>
   </Actions>
 </Task>
 """
+
+
+LEARN_TASK = "JARVIS-Learning"
+
+
+def install_learning(cfg) -> int:
+    """Register the 24/7 self-education service to auto-start with Windows (separate from the
+    interactive assistant, so it runs headless without the microphone)."""
+    if sys.platform != "win32":
+        print("Automatic start uses Windows Task Scheduler; run this on the Windows PC. On this "
+              "machine you can still run it in the foreground with:  jarvis learn run")
+        return 1
+    xml = task_xml(_windows_user(), _python(), str(INSTALL_DIR), args="-m jarvis learn run",
+                   description="JARVIS 24/7 cybersecurity self-education service.")
+    path = cfg.home / "jarvis-learning-task.xml"
+    path.write_text(xml, encoding="utf-16")
+    proc = _schtasks("/Create", "/TN", LEARN_TASK, "/XML", str(path), "/F")
+    if proc.returncode != 0:
+        print((proc.stderr or proc.stdout).strip() or "Task Scheduler refused the task.")
+        return 1
+    from .config import persist_setting
+    persist_setting(cfg, "research.enabled", True)
+    print("The self-education service will start at sign-in and restart itself if it stops.")
+    print("It refreshes threat feeds + CVEs into the knowledge base in the background.")
+    print("Start it now:  jarvis.cmd learn start      Check it:  jarvis.cmd learn status")
+    print("Logs: " + str(cfg.home / "logs"))
+    return 0
+
+
+def uninstall_learning(cfg) -> int:
+    proc = _schtasks("/Delete", "/TN", LEARN_TASK, "/F")
+    print("Self-education auto-start removed." if proc.returncode == 0
+          else (proc.stderr or proc.stdout).strip())
+    return 0 if proc.returncode == 0 else 1
+
+
+def control_learning(cfg, action: str) -> int:
+    if sys.platform != "win32":
+        print("Run this on the Windows PC (or run the loop in the foreground: jarvis learn run).")
+        return 1
+    tn = LEARN_TASK
+    proc = _schtasks("/Run" if action == "start" else "/End", "/TN", tn) if action in ("start", "stop") \
+        else _schtasks("/Query", "/TN", tn, "/FO", "LIST")
+    print((proc.stdout or proc.stderr).strip())
+    return proc.returncode
 
 
 def _windows_user() -> str:

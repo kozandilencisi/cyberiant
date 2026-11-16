@@ -223,6 +223,35 @@ base **every few hours while JARVIS is running** — so it stays current without
 - It fetches only the same reputable RSS/Atom feeds and NVD as `learn now`, SSRF-guarded, as
   untrusted community-trust text — so nothing it pulls can reach the fine-tuning set.
 
+### 24/7 self-education service (headless, auto-start)
+
+For a learning engine that runs **without an open terminal and without JARVIS chat loaded**,
+install the standalone service:
+
+```
+jarvis learn install      # auto-start with Windows (a separate Task Scheduler job)
+jarvis learn start        # start it now
+jarvis learn status       # what it is doing, what it learned, hardware, training feasibility
+```
+
+- It runs headless as its own process (no microphone, no chat model loaded — embeddings run
+  on the CPU, so VRAM stays free), refreshing feeds + CVEs every `learning.cycle_minutes`
+  (default 60) and **regenerating the verified training dataset daily**.
+- Reliability: single-instance file lock (no competing copies), restarts itself via Task
+  Scheduler after a crash, a persistent status file + logs, resumes after reboot, and it
+  checks Ollama connectivity and disk space each cycle, backing off and logging on failure
+  rather than discarding work.
+- Status/control commands: `jarvis learn status | today | news | cves | training | agents |
+  pause | resume | start | stop`. Each does its real job (reads the knowledge base, the
+  feeds, the dataset, the HERMES roster).
+- **Training is honest and hardware-gated.** `jarvis learn train` builds the verified-only
+  dataset, checks your GPU, and **only** runs a real QLoRA fine-tune when the hardware can do
+  it — on a 6 GB GTX 1660 Ti it will tell you a 4B QLoRA won't fit and point you to a smaller
+  base or a cloud GPU, rather than pretending it trained. It never reports a model as trained
+  unless `train_lora` actually produced one. Dataset generation and evaluation always run
+  locally. Full pipeline (adapter → GGUF → Ollama, with before/after evaluation and rollback):
+  [docs/TRAINING.md](TRAINING.md).
+
 ## Penetration testing (authorized lab targets)
 
 JARVIS can run a real, autonomous **assessment** against a target you own or are explicitly
