@@ -33,6 +33,19 @@ def _cfg(args, lenient: bool = False):
     return cfg
 
 
+def _free_port(preferred: int, tries: int = 20) -> int:
+    """Return a bindable local port: the preferred one if free, else the next free one."""
+    import socket
+    for p in range(max(1, preferred), max(1, preferred) + tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    return preferred
+
+
 def _start_ollama(llm, wait: float = 25) -> bool:
     """If Ollama is installed but not running, start `ollama serve` (your own install,
     unchanged settings) and wait for it."""
@@ -86,6 +99,9 @@ def main(argv: list[str] | None = None) -> int:
     lc = sub.add_parser("launch", help="one-click start: activate 24/7 learning, then open JARVIS")
     lc.add_argument("--no-voice", action="store_true", help="text only (no microphone)")
     lc.add_argument("--hud", action="store_true", help="also open the 3D/web interface window")
+    sv2 = sub.add_parser("serve", help="run the browser interface as a server (START_JARVIS.bat uses this)")
+    sv2.add_argument("--port", type=int, help="local port (default 7979; auto-picks a free one if taken)")
+    sv2.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
     d = sub.add_parser("doctor", help="inspect this computer")
     d.add_argument("--json", action="store_true")
     s = sub.add_parser("setup", help="download models (asks before each download)")
@@ -528,6 +544,45 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import build
     cfg = _cfg(args)
+    if cmd == "serve":
+        from . import service
+        from .config import persist_setting
+        from .instance import InstanceLock
+        from .llm import OllamaError
+        from .logs import setup_logging
+        cfg.ensure_dirs()
+        setup_logging(cfg.home)
+        lock = InstanceLock(cfg.home / "jarvis.lock")
+        if not lock.acquire():
+            print("JARVIS is already running. Close the other window first, or: jarvis.cmd service stop")
+            from .service import EXIT_ALREADY_RUNNING
+            return EXIT_ALREADY_RUNNING
+        # Auto-activate continuous learning (non-negotiable) + the in-process research loop.
+        try:
+            service.ensure_learning(cfg)
+        except Exception as exc:
+            print(f"(continuous learning setup skipped: {str(exc)[:120]})")
+        persist_setting(cfg, "research.enabled", True)
+        # Browser-primary: force the web server on and pick a free, configurable port.
+        pref = int(args.port) if getattr(args, "port", None) else int(cfg.get("hud.port", 7979))
+        port = _free_port(pref)
+        cfg.set("hud.enabled", True)
+        cfg.set("hud.port", port)
+        jv = build(cfg)
+        try:
+            jv.llm.version()
+        except OllamaError:
+            _start_ollama(jv.llm)        # best-effort; the startup banner shows the real status
+        try:
+            missing = not jv.llm.has_model(cfg.get("llm.model"))
+        except Exception:
+            missing = True
+        if missing:
+            print(f"Note: model {cfg.get('llm.model')} is not available yet — run: jarvis setup (chat needs it).")
+        from .ui.console import Console
+        Console(jv, voice=False, hud=True, server=True,
+                open_browser=not getattr(args, "no_open", False)).run()
+        return 0
     if cmd == "mcp":
         jv = build(cfg, log=lambda s: print(s, file=sys.stderr))
         from .mcp import serve

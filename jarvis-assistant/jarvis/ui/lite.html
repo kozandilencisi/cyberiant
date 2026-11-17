@@ -40,6 +40,15 @@
   .spacer{flex:1}
   .chip{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--dim);
     border:1px solid var(--line); border-radius:999px; padding:6px 10px; white-space:nowrap; background:rgba(255,255,255,.02)}
+  .ctrl{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--dim);
+    background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:999px;
+    padding:6px 8px; max-width:148px; cursor:pointer; -webkit-appearance:none; appearance:none;
+    text-overflow:ellipsis; overflow:hidden}
+  .ctrl:hover{color:var(--fg); border-color:rgba(255,255,255,.22)}
+  .ctrl option{background:#0a1120; color:var(--fg)}
+  .sys{display:flex; gap:9px; align-items:center; font:600 10px/1 ui-monospace,monospace; color:var(--faint)}
+  .sys span{white-space:nowrap} .sys .on{color:var(--green)} .sys .off{color:var(--red)}
+  @media(max-width:620px){ .sys{display:none} .ctrl{max-width:104px} }
   .state{display:flex; align-items:center; gap:8px; font-size:12px; color:var(--dim)}
   .dot{width:9px; height:9px; border-radius:50%; background:var(--faint); box-shadow:none; transition:.3s}
   body[data-state="thinking"] .dot,body[data-state="executing"] .dot{background:var(--accent); box-shadow:var(--glow); animation:pulse 1.1s infinite}
@@ -104,7 +113,9 @@
   <header>
     <div class="brand">JARVIS<small>cyber assistant</small></div>
     <div class="spacer"></div>
-    <div class="chip" id="model">…</div>
+    <span class="sys" id="sys"></span>
+    <select class="ctrl" id="agent" title="Which specialist answers"></select>
+    <select class="ctrl" id="model" title="Local AI model (switch without restart)"></select>
     <div class="state"><span class="dot"></span><span id="statelabel">connecting</span><span class="offline-tag"> · offline</span></div>
   </header>
   <main id="feed">

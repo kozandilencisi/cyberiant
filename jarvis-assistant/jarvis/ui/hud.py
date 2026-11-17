@@ -260,7 +260,59 @@ class HudServer:
               "name": cfg.get("assistant.name"), "auto_approve": cfg.get("permissions.auto_approve")}
         if self.jv.memory:
             st["memory"] = self.jv.memory.stats()
+        # Live indicators for the browser status row (all best-effort; never raise).
+        try:
+            self.jv.llm.version()
+            st["ollama"] = True
+        except Exception:
+            st["ollama"] = False
+        try:
+            hermes = getattr(getattr(self.jv, "executor", None), "ctx", None)
+            hermes = getattr(hermes, "hermes", None)
+            st["agents"] = len(hermes.roster()) if hermes is not None else 0
+        except Exception:
+            st["agents"] = 0
+        st["learning"] = bool(cfg.get("research.enabled", False))
+        try:
+            import psutil
+            st["cpu"] = round(psutil.cpu_percent(interval=None))
+            st["ram"] = round(psutil.virtual_memory().percent)
+        except Exception:
+            pass
         return st
+
+    def models(self) -> dict:
+        """Installed local Ollama models for the model selector, plus the current one."""
+        names: list[str] = []
+        try:
+            for m in self.jv.llm.list_models():
+                n = m.get("name") if isinstance(m, dict) else None
+                if n:
+                    names.append(n)
+        except Exception:
+            pass
+        return {"current": self.jv.cfg.get("llm.model"), "models": sorted(set(names))}
+
+    def agents(self) -> list[dict]:
+        """The HERMES specialist roster for the agent selector."""
+        hermes = getattr(self.jv.executor.ctx, "hermes", None)
+        if hermes is None:
+            return []
+        return [{"key": r.key, "name": r.name, "summary": r.summary} for r in hermes.roster()]
+
+    def set_model(self, name: str) -> bool:
+        """Switch the chat model at runtime (no restart). Only to an installed model."""
+        name = str(name or "").strip()
+        if not name:
+            return False
+        try:
+            if not self.jv.llm.has_model(name):
+                return False
+        except Exception:
+            return False
+        self.jv.cfg.set("llm.model", name)
+        log.info("chat model switched to %s via the browser", name)
+        return True
 
     # ------------------------------------------------------------ HTTP
     def _handler(self):
@@ -376,6 +428,10 @@ class HudServer:
                     return self._send(200, allowed[name].read_bytes(), _STATIC_TYPES[Path(name).suffix])
                 if path == "/api/status":
                     return self._send(200, json.dumps(hud.status(), default=str).encode())
+                if path == "/api/models":
+                    return self._send(200, json.dumps(hud.models(), default=str).encode())
+                if path == "/api/agents":
+                    return self._send(200, json.dumps(hud.agents(), default=str).encode())
                 if path == "/api/history":
                     return self._send(200, json.dumps(hud.history, default=str).encode())
                 if path == "/events":
@@ -513,6 +569,12 @@ class HudServer:
                         return self._send(403, b'{"error":"approve on your PC or over Tailscale"}')
                     ok = hud.broker.answer(data.get("approved") is True, data["id"])
                     return self._send(200, json.dumps({"ok": ok}).encode())
+                if path == "/api/model":
+                    if self.zone != "local":      # switch the model on the PC, not remotely
+                        return self._send(403, b'{"error":"switch the model on the PC"}')
+                    ok = hud.set_model(data.get("model", ""))
+                    return self._send(200 if ok else 400,
+                                      json.dumps({"ok": ok, "model": hud.jv.cfg.get("llm.model")}).encode())
                 if path == "/api/stop":
                     hud.jv.agent.cancel.set()
                     hud.jv.bus.emit("notice_stop")

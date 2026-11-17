@@ -13,6 +13,8 @@
   var feed = document.getElementById("feed");
   var input = document.getElementById("input");
   var body = document.body;
+  var modelSel = document.getElementById("model");
+  var agentSel = document.getElementById("agent");
   var curStream = null;        // the assistant bubble currently being streamed into
 
   // ---- helpers -----------------------------------------------------------
@@ -106,8 +108,10 @@
   function send() {
     var text = input.value.trim();
     if (!text) return;
+    var agent = agentSel && agentSel.value;
+    var outgoing = (agent && agent !== "auto") ? ("Ask the " + agent + " agent to: " + text) : text;
     input.value = ""; sizeInput();
-    post("/api/send", { text: text }).then(function (r) {
+    post("/api/send", { text: outgoing }).then(function (r) {
       if (r && r.status === 429) activity("⏳", "Busy — try again in a moment.");
       else if (r && !r.ok) activity("⚠", "Could not send (" + r.status + ").", true);
     });
@@ -149,12 +153,63 @@
     return fetch(path + SQ, { headers: { "X-Jarvis-Token": TOKEN } })
       .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   }
-  getJSON("/api/status").then(function (s) {
-    if (!s) return;
-    document.getElementById("model").textContent = s.model || "model";
-    if (s.wake) document.getElementById("wake").textContent = 'say "' + s.wake + '" · ';
-    document.title = (s.name || "JARVIS");
-  });
+  // model + agent selectors
+  function option(value, text) { var o = el("option"); o.value = value; o.textContent = text; return o; }
+  function loadModels() {
+    getJSON("/api/models").then(function (m) {
+      if (!m) return;
+      var list = (m.models && m.models.length) ? m.models : (m.current ? [m.current] : []);
+      modelSel.textContent = "";
+      list.forEach(function (name) { modelSel.appendChild(option(name, name)); });
+      if (m.current) modelSel.value = m.current;
+      if (!list.length) modelSel.appendChild(option("", "no models"));
+    });
+  }
+  modelSel.onchange = function () {
+    var name = modelSel.value;
+    post("/api/model", { model: name }).then(function (r) {
+      return r && r.json ? r.json().catch(function () { return null; }) : null;
+    }).then(function (j) {
+      if (j && j.ok) activity("◎", "Model switched to " + name + ".");
+      else activity("⚠", "Could not switch model (is it installed?).", true);
+    });
+  };
+  function loadAgents() {
+    getJSON("/api/agents").then(function (a) {
+      if (!a || !a.length) { agentSel.style.display = "none"; return; }
+      agentSel.textContent = "";
+      agentSel.appendChild(option("auto", "Agent: Auto"));
+      a.forEach(function (ag) { agentSel.appendChild(option(ag.key, ag.name)); });
+      agentSel.value = "auto";
+    });
+  }
+  // live system-status readout (built with DOM nodes only — never innerHTML)
+  var sysEl = document.getElementById("sys");
+  function sysItem(lbl, val, cls) {
+    var sp = el("span");
+    sp.appendChild(document.createTextNode(lbl + " "));
+    sp.appendChild(el("b", cls || null, String(val)));
+    return sp;
+  }
+  function refreshStatus() {
+    getJSON("/api/status").then(function (s) {
+      if (!s) return;
+      if (s.model) {
+        for (var i = 0; i < modelSel.options.length; i++)
+          if (modelSel.options[i].value === s.model) modelSel.value = s.model;
+      }
+      if (s.wake) document.getElementById("wake").textContent = 'say "' + s.wake + '" · ';
+      document.title = (s.name || "JARVIS");
+      sysEl.textContent = "";
+      sysEl.appendChild(sysItem("Ollama", s.ollama ? "on" : "off", s.ollama ? "on" : "off"));
+      sysEl.appendChild(sysItem("HERMES", s.agents != null ? s.agents : 0));
+      sysEl.appendChild(sysItem("Learn", s.learning ? "on" : "off", s.learning ? "on" : "off"));
+      if (s.cpu != null) sysEl.appendChild(sysItem("CPU", s.cpu + "%"));
+      if (s.ram != null) sysEl.appendChild(sysItem("RAM", s.ram + "%"));
+    });
+  }
+  loadModels(); loadAgents(); refreshStatus();
+  setInterval(refreshStatus, 8000);
   getJSON("/api/history").then(function (h) {
     if (h && h.length) { h.forEach(handle); }
     connect();

@@ -90,7 +90,8 @@ Two optional one-time choices:
 
 | Mode | Command |
 |---|---|
-| **One-click start** (activate 24/7 learning, then open JARVIS) | double-click the Desktop **JARVIS** shortcut, or `.\jarvis.cmd` |
+| **Browser app** (server in CMD → chat in your browser) | double-click **`START_JARVIS.bat`** (or `.\jarvis.cmd serve`) — see [docs/BROWSER.md](docs/BROWSER.md) |
+| **One-click start** (activate 24/7 learning, then open JARVIS terminal) | double-click the Desktop **JARVIS** shortcut, or `.\jarvis.cmd` |
 | Terminal + voice (default, lightweight) | `.\jarvis.cmd` |
 | Also open the optional 3D/web window | `.\jarvis.cmd run --hud` |
 | Text only, no voice | `.\jarvis.cmd chat` |

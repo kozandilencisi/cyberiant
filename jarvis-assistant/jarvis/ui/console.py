@@ -26,8 +26,11 @@ Approve actions by typing y or n when asked. Ctrl+C stops the current task; agai
 
 class Console:
     def __init__(self, jv, *, voice: bool = True, hud: bool = True, log=print,
-                 headless: bool = False, parent_pid: int | None = None):
+                 headless: bool = False, parent_pid: int | None = None, server: bool = False,
+                 open_browser: bool = False):
         self.headless = headless
+        self.server_mode = server        # browser-primary: run the web server, no input loop
+        self.open_browser = open_browser
         self.parent_pid = parent_pid
         if sys.platform == "win32":
             os.system("")  # enable ANSI colours in the classic console
@@ -328,7 +331,7 @@ class Console:
                         self.log(f"[ui] from your phone (Tailscale, private): {self.hud.remote_url}")
                     if self.hud.public_url:
                         self.log(f"[ui] from anywhere (your domain, Cloudflare login): {self.hud.public_url}")
-                if self.want_hud and not self.headless:    # open the local window only on request
+                if self.want_hud and not self.headless and not self.server_mode:  # open the local window only on request
                     mode = jv.cfg.get("hud.window", "app")
                     if mode == "app":
                         from .window import open_window
@@ -346,11 +349,16 @@ class Console:
                 self.log(f"{RED}[voice] disabled: {exc}{RESET}\n"
                          f"  Run `python -m jarvis doctor` for details. Text chat still works.")
                 self.voice = None
-        self._banner()
+        if self.server_mode:
+            self._serve_banner()
+        else:
+            self._banner()
         try:
-            if self.headless:
+            if self.server_mode:
+                self._serve_wait()
+            elif self.headless:
                 self._wait_headless()
-            while not self.headless:
+            while not self.headless and not self.server_mode:
                 try:
                     line = input("> ").strip()
                 except EOFError:
@@ -413,6 +421,71 @@ class Console:
             if self.parent_pid and not psutil.pid_exists(self.parent_pid):
                 log.info("supervisor is gone; stopping")
                 break
+
+    # --------------------------------------------------------------- server mode
+    def _serve_banner(self) -> None:
+        """Print the startup checklist + the browser URL to the live CMD console."""
+        jv = self.jv
+
+        def ok(flag: bool) -> str:
+            return f"{GREEN}[OK]{RESET}" if flag else f"{AMBER}[--]{RESET}"
+
+        try:
+            jv.llm.version()
+            ollama = True
+        except Exception:
+            ollama = False
+        model = jv.cfg.get("llm.model")
+        model_ok = bool(ollama and model and jv.llm.has_model(model))
+        hermes = getattr(jv.executor.ctx, "hermes", None)
+        agents = len(hermes.roster()) if hermes is not None else 0
+        learning = bool(jv.cfg.get("research.enabled", False))
+        print(f"\n{CYAN}JARVIS SERVER STARTING…{RESET}")
+        print(f"  {ok(True)} Python environment")
+        print(f"  {ok(ollama)} Ollama connection" + ("" if ollama else f"   {AMBER}(start Ollama){RESET}"))
+        print(f"  {ok(model_ok)} AI model: {GREEN}{model}{RESET}" + ("" if model_ok else f"   {AMBER}(jarvis setup){RESET}"))
+        print(f"  {ok(agents > 0)} HERMES integration ({agents} agents)")
+        print(f"  {ok(bool(jv.memory))} Memory database")
+        print(f"  {ok(agents > 0)} Cybersecurity agents")
+        print(f"  {ok(learning)} Learning engine")
+        print(f"  {ok(self.hud is not None)} Browser server")
+        print()
+        if self.hud is not None:
+            print(f"{GREEN}  JARVIS ONLINE{RESET}")
+            print(f"  LOCAL ACCESS (open in your browser):\n     {CYAN}{self.hud.url}{RESET}")
+            if self.hud.remote_url:
+                print(f"  REMOTE ACCESS (Tailscale, your devices):\n     {CYAN}{self.hud.remote_url}{RESET}")
+            if self.hud.public_url:
+                print(f"  PUBLIC (your domain, Cloudflare login):\n     {CYAN}{self.hud.public_url}{RESET}")
+        else:
+            print(f"{RED}  Browser server did not start — the port may be in use. "
+                  f"Try: jarvis serve --port 7990{RESET}")
+        print(f"\n{DIM}  Live logs stream below. Press Ctrl+C to stop JARVIS.{RESET}\n")
+        if self.open_browser and self.hud is not None:
+            try:
+                webbrowser.open(self.hud.url)
+            except Exception:
+                pass
+
+    def _serve_wait(self) -> None:
+        """Block until Ctrl+C / SIGTERM (graceful shutdown handled by run()'s finally)."""
+        import signal
+        stop = threading.Event()
+        for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                try:
+                    signal.signal(sig, lambda *_a: stop.set())
+                except (ValueError, OSError):
+                    pass
+        try:
+            while not stop.wait(1):
+                if self.parent_pid:
+                    import psutil
+                    if not psutil.pid_exists(self.parent_pid):
+                        break
+        except KeyboardInterrupt:
+            pass
 
     def _run_voice(self) -> None:
         try:

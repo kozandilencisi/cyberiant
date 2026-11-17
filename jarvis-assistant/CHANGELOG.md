@@ -2,6 +2,26 @@
 
 All notable changes to JARVIS. Dates are ISO-8601. This project follows semantic versioning.
 
+## [2.1.0] — 2026-11-17 — Browser-first mode
+
+### Added
+- **`jarvis serve`** — a browser-primary server command: prints the `[OK]` startup checklist +
+  the local URL, keeps the CMD window as a live log console, auto-activates 24/7 learning, and
+  shuts down gracefully on Ctrl+C. Picks a free port if the configured one is taken.
+- **`START_JARVIS.bat` / `STOP_JARVIS.bat`** — one command to run JARVIS as a browser app.
+- **Browser UI upgrades** to the lightweight chat: a **model selector** (switch local Ollama
+  models without restarting), a **HERMES agent selector**, and a live status readout
+  (`Ollama · HERMES · Learn · CPU · RAM`). New endpoints: `/api/models`, `/api/agents`,
+  `/api/model`; `/api/status` enriched. Still XSS-safe (text nodes only).
+- `docs/BROWSER.md` — the browser flow, Tailscale remote access, and the honest DeepSeek-V4.1 note.
+
+### Notes
+- **DeepSeek V4.1 Flash** is a real 552B model but is remote-only (can't run on 6 GB VRAM); it is
+  **not** wired in, and nothing is ever mislabeled as DeepSeek. Local Ollama stays the default.
+- **HERMES** remains this project's own 11-agent layer over local Ollama (not the heavier
+  NousResearch *hermes-agent* framework) — a deliberate choice to protect the working system.
+- Tailscale remote browser access already exists via `jarvis remote on`.
+
 ## [2.0.0] — 2026-11-17 — Production build & packaging
 
 ### Added
