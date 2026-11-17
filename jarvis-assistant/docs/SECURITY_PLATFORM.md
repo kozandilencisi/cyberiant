@@ -292,7 +292,7 @@ run yourself in your lab, it can guide you step by step.
 
 ## HERMES — the specialist-agent team
 
-HERMES turns the one security brain into a **team of ten specialists**. Each agent is the
+HERMES turns the one security brain into a **team of eleven specialists**. Each agent is the
 same local model wearing a role persona, with its tools narrowed to just that specialist's
 job. A router sends your request to the right agent, and agents can hand a sub-task to a
 teammate.
@@ -309,6 +309,7 @@ teammate.
 | Digital Forensics Analyst (`forensics`) | **Read-only** investigation of local files, logs and timelines |
 | Security Automation Engineer (`automation`) | Writes/runs scripts and routines (sandboxed, approval-gated) |
 | Security Researcher (`research`) | Open-ended web/doc research and cited briefings |
+| Bug Bounty Hunter (`bugbounty`) | Authorized bug-bounty methodology + the disclosed-write-up library; non-destructive validation, responsible reporting |
 
 **How to use it:** just talk to JARVIS — "ask the pentest agent to assess 192.168.56.101",
 "have the malware agent triage C:\quarantine\sample.bin", "let HERMES handle this". Or from

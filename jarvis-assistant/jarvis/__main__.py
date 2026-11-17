@@ -81,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--headless", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--parent-pid", type=int, help=argparse.SUPPRESS)
     sub.add_parser("chat", help="text chat only")
+    lc = sub.add_parser("launch", help="one-click start: activate 24/7 learning, then open JARVIS")
+    lc.add_argument("--no-voice", action="store_true", help="text only (no microphone)")
+    lc.add_argument("--hud", action="store_true", help="also open the 3D/web interface window")
     d = sub.add_parser("doctor", help="inspect this computer")
     d.add_argument("--json", action="store_true")
     s = sub.add_parser("setup", help="download models (asks before each download)")
@@ -108,20 +111,23 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("mode", nargs="?", choices=["show", "safe", "careful", "balanced"],
                     default="show", help="default: show the current mode")
     kn = sub.add_parser("knowledge", help="the cybersecurity knowledge base (RAG)")
-    kn.add_argument("action", nargs="?", choices=["seed", "stats", "resources", "pull"],
+    kn.add_argument("action", nargs="?", choices=["seed", "stats", "resources", "pull", "harvest"],
                     default="stats",
                     help="seed = bundled curated refs; stats = size; resources = list learning "
-                         "resources; pull <name> = fetch a resource (e.g. hackerone-reports)")
-    kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'")
+                         "resources; pull <name> = index a resource; harvest <name> = index it AND "
+                         "fetch the reachable external write-up URLs it links to")
+    kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'/'harvest'")
     kn.add_argument("--all", action="store_true", help="with pull: index every doc, not just the "
                     "high-value subset")
+    kn.add_argument("--max", type=int, default=30, dest="max_urls",
+                    help="with harvest: how many external URLs to fetch (default 30)")
     rs = sub.add_parser("research", help="continuous security research (refresh feeds + CVEs)")
     rs.add_argument("action", nargs="?", choices=["status", "on", "off", "now"], default="status",
                     help="on/off = enable/disable the background loop; now = run one cycle")
     ln = sub.add_parser("learn", help="the 24/7 self-education service (status, control, training)")
     ln.add_argument("action", nargs="?", default="status", choices=[
-        "status", "today", "news", "cves", "training", "agents", "pause", "resume",
-        "run", "install", "uninstall", "start", "stop", "train"])
+        "status", "today", "news", "cves", "bugbounty", "training", "agents", "pause", "resume",
+        "run", "install", "uninstall", "start", "stop", "ensure", "train"])
     ln.add_argument("--dry-run", action="store_true",
                     help="with 'train': check deps/VRAM/dataset and report, without running")
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
@@ -131,6 +137,17 @@ def main(argv: list[str] | None = None) -> int:
     hm.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     args = parser.parse_args(argv)
     cmd = args.cmd or "run"
+
+    if cmd == "launch":
+        # One-click entry (the Desktop shortcut): make the 24/7 learning service active, then
+        # open the primary terminal interface. Auto-activating learning is intentional and
+        # idempotent; it never blocks or fails the assistant from opening.
+        from . import service
+        try:
+            service.ensure_learning(_cfg(args))
+        except Exception as exc:                      # never let setup stop the UI from opening
+            print(f"(continuous learning setup skipped: {str(exc)[:120]})")
+        cmd = "run"                                   # fall through to the terminal interface
 
     if cmd == "doctor":
         from . import doctor
@@ -197,12 +214,14 @@ def main(argv: list[str] | None = None) -> int:
                 return learning.LearningDaemon(cfg).run()
             except KeyboardInterrupt:
                 return 0
-        if a in ("install", "uninstall", "start", "stop"):
+        if a in ("install", "uninstall", "start", "stop", "ensure"):
             from . import service
             if a == "install":
                 return service.install_learning(cfg)
             if a == "uninstall":
                 return service.uninstall_learning(cfg)
+            if a == "ensure":
+                return service.ensure_learning(cfg)
             return service.control_learning(cfg, a)
         if a == "pause":
             learning.set_paused(cfg, True); print("Learning paused (jarvis learn resume to continue)."); return 0
@@ -278,6 +297,19 @@ def main(argv: list[str] | None = None) -> int:
             print("Recent CVEs in the knowledge base:" if cves else "No CVEs indexed yet (run: jarvis learn start).")
             for c in cves:
                 print(f"  {c['cve']}  ({c['source']})  {c['title']}")
+        elif a == "bugbounty":
+            bb = learning.bugbounty_snapshot(cfg)
+            print(f"Bug-bounty knowledge in the RAG store: {bb['passages']} passages "
+                  f"({bb['writeups_fetched']} fetched write-ups); "
+                  f"{bb['skipped_recorded']} URLs recorded as skipped/unreachable.")
+            if bb["by_area"]:
+                print("  by area: " + ", ".join(f"{k} {v}" for k, v in bb["by_area"].items()))
+            for r in bb["recent"][:10]:
+                print(f"  - {(r['title'] or '')[:72]}  [{r['area']}]")
+            if bb["passages"] == 0:
+                print("  none yet — harvest the library:  jarvis knowledge harvest bug-bounty-writeups --max 25")
+            else:
+                print('  ask the specialist:  jarvis hermes ask bugbounty "how was this IDOR found and proven?"')
         elif a == "news":
             from .security.threatintel import ThreatIntel
             ti = ThreatIntel(cfg.security_db, cfg.threat_feeds_path)
@@ -319,6 +351,39 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Continuous research: {'on' if on else 'off'} "
                   f"(every {cfg.get('research.interval_hours', 6)}h)."
                   + ("" if on else "  Turn on with: jarvis research on"))
+        return 0
+    if cmd == "knowledge" and args.action == "harvest":
+        if not args.name:
+            print('Usage: jarvis knowledge harvest <name|github-url> [--max N]')
+            return 2
+        import json as _json
+        from .app import build
+        from .security.resources import harvest_resource
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        jv = build(cfg, log=lambda s: print(s, file=sys.stderr))
+        import jarvis.tools.security as S
+        kb = S._kb(jv.executor.ctx)
+        try:
+            capped = max(1, min(int(args.max_urls), 100))   # cap external fetches per run
+            res = harvest_resource(jv.executor.ctx, kb, args.name, max_urls=capped,
+                                   progress=lambda s: print(s))
+        except (ValueError, RuntimeError) as exc:
+            print(f"Could not harvest: {exc}")
+            return 1
+        review = cfg.home / "harvest-skipped.json"
+        try:
+            review.write_text(_json.dumps(res.get("skipped", []), indent=2), encoding="utf-8")
+        except OSError:
+            review = None
+        print(f"\nIndexed the write-up index + fetched {res['fetched']} of {res['attempted']} "
+              f"reachable URLs ({res['available_urls']} external URLs total, "
+              f"{res['skipped_count']} skipped/unreachable). Added {res['added']} passages; "
+              f"knowledge base now {res['knowledge_chunks']}.")
+        if review:
+            print(f"Skipped/unreachable URLs recorded for review: {review}")
+        print("Everything fetched is untrusted community-trust material (retrieval only).")
+        jv.agent.drain(10)
         return 0
     if cmd == "knowledge":
         from .app import INSTALL_DIR

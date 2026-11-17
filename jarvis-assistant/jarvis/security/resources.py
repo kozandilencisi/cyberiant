@@ -27,6 +27,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -71,6 +72,14 @@ RESOURCES: dict[str, dict] = {
         "note": "OWASP's authoritative defensive cheat sheets (secure coding, auth, crypto, "
                 "headers, input handling). Excellent hardening guidance.",
         "prefer": ["cheatsheets"],
+    },
+    "bug-bounty-writeups": {
+        "title": "Bug bounty write-ups index (alexbieber/Bug_Bounty_writeups)",
+        "url": "https://github.com/alexbieber/Bug_Bounty_writeups",
+        "note": "A curated INDEX of disclosed bug-bounty write-ups by vulnerability class "
+                "(XSS, CSRF, LFI, SSRF, SQLi, IDOR, RCE, auth bypass, …). The index links to "
+                "external articles; `jarvis knowledge harvest bug-bounty-writeups` also fetches "
+                "the reachable ones. Defensive learning for authorized testing.",
     },
 }
 
@@ -239,3 +248,98 @@ def pull_resource(kb: KnowledgeBase, name_or_url: str, *, all_files: bool = Fals
             "skipped": res["skipped"], "trust": "community", "knowledge_chunks": st["chunks"],
             "note": "Indexed as untrusted community-trust learning material: it improves "
                     "retrieval only and is never used for model training. Verify before acting."}
+
+
+# ---------------------------------------------------------------- URL harvesting
+# External URLs we never try to fetch: the repo/host itself, badges, donations, social,
+# and hosts known to block automated access or paywall content.
+_SKIP_HOSTS = ("github.com", "githubusercontent.com", "img.shields.io", "shields.io",
+               "buymeacoffee.com", "twitter.com", "x.com", "t.co", "youtube.com", "youtu.be",
+               "linkedin.com", "facebook.com", "paypal.com")
+_BLOCKED_FETCH = ("medium.com",)   # paywalled / blocks automated access: record, never pretend
+_URL_RE = re.compile(r"https?://[^\s)\]\"'<>]+")
+
+
+def extract_urls(pairs: list[tuple[str, str]]) -> list[str]:
+    """De-duplicated external http(s) article URLs referenced in a resource's markdown."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for _rel, text in pairs:
+        for u in _URL_RE.findall(text):
+            u = u.rstrip(".,);]'\">")
+            host = (urllib.parse.urlparse(u).hostname or "").lower()
+            if not host or u in seen or any(h == host or host.endswith("." + h) for h in _SKIP_HOSTS):
+                continue
+            seen.add(u)
+            out.append(u)
+    return out
+
+
+def harvest_urls(ctx, kb, urls: list[str], *, max_urls: int = 30,
+                 progress: Progress = lambda _s: None) -> dict:
+    """Fetch the reachable external write-up URLs (SSRF-guarded, text only) and index them as
+    community-trust knowledge with source attribution. Pages that are paywalled, blocked,
+    unreachable or empty are RECORDED, never pretended-read. Bounded and polite."""
+    from ..tools import web
+    from .learn import _domain_of
+    fetched = added = 0
+    skipped: list[dict] = []
+    for u in urls[:max(1, int(max_urls))]:
+        host = (urllib.parse.urlparse(u).hostname or "").lower()
+        if any(b in host for b in _BLOCKED_FETCH):
+            skipped.append({"url": u, "reason": "host blocks automated access / paywalled"})
+            continue
+        try:
+            final, ctype, body = web.http_get(ctx, u)
+            if "html" in ctype or body.lstrip().startswith("<"):
+                title, text = web.html_to_text(body)
+            elif "text" in ctype or "json" in ctype:
+                title, text = "", body
+            else:
+                skipped.append({"url": u, "reason": f"unsupported type {ctype[:40]}"})
+                continue
+            text = (text or "").strip()
+            if len(text) < 200:
+                skipped.append({"url": u, "reason": "too little readable text"})
+                continue
+            doc = Doc(text=(f"{title}\n\n" if title else "") + text[:8000],
+                      source=final or u, source_type="writeup", trust="community",
+                      title=(title or host)[:200], url=final or u,
+                      domain=_domain_of(text), verified=False)
+            r = kb.ingest([doc])
+            added += r["added"]
+            fetched += 1
+            progress(f"  fetched {host} (+{r['added']} passages)")
+            time.sleep(0.4)                     # be polite
+        except Exception as exc:
+            skipped.append({"url": u, "reason": str(exc)[:100]})
+    try:
+        kb.reembed_missing()
+    except Exception:
+        pass
+    return {"attempted": min(len(urls), max_urls), "available_urls": len(urls),
+            "fetched": fetched, "added": added, "skipped": skipped, "skipped_count": len(skipped)}
+
+
+def harvest_resource(ctx, kb, name_or_url: str, *, max_urls: int = 30, max_files: int = 300,
+                     progress: Progress = lambda _s: None) -> dict:
+    """Pull a resource's index into the knowledge base AND fetch the reachable external URLs it
+    references. Returns a combined, honest summary (including the recorded skipped URLs)."""
+    name, url = resolve(name_or_url)
+    cap = max(1, int(max_files))
+    progress(f"Fetching {name} index …")
+    pairs = _git_clone_pairs(url, progress, cap) or _archive_pairs(url, progress, cap)
+    if not pairs:
+        raise RuntimeError(f"could not fetch {name}: needs 'git' or network access to github.com.")
+    # 1) index the curated index itself (titles + links by category)
+    index_docs = [Doc(text=text, source=f"{name}/{rel}", source_type="report", trust="community",
+                      title=Path(rel).stem.replace('-', ' ').replace('_', ' ').title(),
+                      domain=_domain_of(text), verified=False)
+                  for rel, text in pairs if len(text.strip()) >= 40]
+    idx = kb.ingest(index_docs)
+    # 2) harvest the external write-ups it links to (reachable ones only)
+    urls = extract_urls(pairs)
+    progress(f"{len(urls)} external URLs found; fetching up to {max_urls} reachable ones …")
+    harvest = harvest_urls(ctx, kb, urls, max_urls=max_urls, progress=progress)
+    return {"resource": name, "url": url, "index_added": idx["added"], **harvest,
+            "knowledge_chunks": kb.stats()["chunks"]}

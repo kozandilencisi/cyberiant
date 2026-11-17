@@ -12,7 +12,7 @@ OpenCode or long jobs to the Hermes CLI. Anything risky waits for your **"yes"**
 
 It is also a **defensive cybersecurity workstation**: a scope-gated security-assessment
 platform (code/dependency/secret scanning, web/network checks, authorized lab pentesting),
-a living RAG **knowledge base** it learns from, and **HERMES** — a team of ten specialist
+a living RAG **knowledge base** it learns from, and **HERMES** — a team of eleven specialist
 security agents over the same local model. Everything stays authorized-only, approval-gated
 and audited. See [Cybersecurity workstation](#cybersecurity-workstation-hermes) below and
 [docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md).
@@ -47,15 +47,20 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 .\jarvis.cmd
 ```
 
-What each line does: `install.ps1` sets up the environment and pulls models (asks before each
-download); `selftest --audio` verifies every capability; `knowledge seed` loads the curated
-security knowledge; the last `.\jarvis.cmd` starts the terminal interface + voice. The installer
-also asks "Create a Desktop shortcut? [Y/n]" — answer that **before** running the next line.
+What each line does: `install.ps1` sets up the environment, pulls models (asks before each
+download), and **registers the 24/7 self-education service**; `selftest --audio` verifies every
+capability; `knowledge seed` loads the curated security knowledge; the last `.\jarvis.cmd` starts
+the terminal interface + voice. The installer also asks "Create a Desktop shortcut? [Y/n]" —
+answer that **before** running the next line.
+
+**One-click start.** After install, just **double-click the Desktop "JARVIS" shortcut** (or run
+`.\jarvis.cmd` with no arguments). That one action activates the 24/7 continuous-learning service
+in the background and then opens the JARVIS terminal — nothing else to start by hand.
 
 The installer creates `.venv\` in this folder and `%USERPROFILE%\.jarvis\` (config,
 memory, ~800 MB of voice models), pulls `qwen3.5:4b` (3.3 GB) and `nomic-embed-text`
-(0.3 GB) through Ollama, and optionally adds a Desktop shortcut. It **does not touch**
-Ollama, Hermes or OpenCode configuration.
+(0.3 GB) through Ollama, registers the headless learning service, and optionally adds a Desktop
+shortcut. It **does not touch** Ollama, Hermes or OpenCode configuration.
 
 Add `-GpuStt` to install the CUDA libraries that let Whisper run on the GPU (≈1 GB;
 optional, since CPU transcription is fine).
@@ -71,6 +76,7 @@ Two optional one-time choices:
 
 | Mode | Command |
 |---|---|
+| **One-click start** (activate 24/7 learning, then open JARVIS) | double-click the Desktop **JARVIS** shortcut, or `.\jarvis.cmd` |
 | Terminal + voice (default, lightweight) | `.\jarvis.cmd` |
 | Also open the optional 3D/web window | `.\jarvis.cmd run --hud` |
 | Text only, no voice | `.\jarvis.cmd chat` |
@@ -81,11 +87,12 @@ Two optional one-time choices:
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |
 | Security assessment (authorized code/dependency/web scanning) | ask: "authorize this folder, then scan it for vulnerabilities" ([docs](docs/SECURITY_PLATFORM.md)) |
 | HERMES specialist agents | `.\jarvis.cmd hermes list`; ask: "ask the pentest agent to assess 192.168.56.101" |
+| Bug-bounty specialist + library | ask: "ask the bugbounty agent how this IDOR was found"; `.\jarvis.cmd knowledge harvest bug-bounty-writeups --max 25`; `.\jarvis.cmd learn bugbounty` |
 | Authorized lab pentest | ask: "authorize the host 192.168.56.101 (my lab), then run a pentest on it"; say "stop" to halt |
-| Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name>`; ask: "ask security how do I prevent SSRF?" |
+| Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name> \| harvest <name>`; ask: "ask security how do I prevent SSRF?" |
 | Threat intel + learning | ask: "learn now", "what's trending in ransomware", "learn from the hackerone reports" |
 | Continuous research (in-app) | `.\jarvis.cmd research on` (`off`, `status`, `now`); or `/research on` in the terminal |
-| 24/7 self-education service (headless, auto-start) | `.\jarvis.cmd learn install` then `learn start`; `learn status \| today \| news \| cves \| training \| pause \| resume` |
+| 24/7 self-education service (headless, auto-start) | `.\jarvis.cmd learn install` then `learn start`; `learn ensure \| status \| today \| news \| cves \| bugbounty \| training \| pause \| resume` |
 | Local fine-tune on your GPU (1.5B, no cloud) | `.\jarvis.cmd learn train --dry-run` (pre-flight), then `learn train` |
 | How much runs without asking | `.\jarvis.cmd power show \| safe \| careful \| balanced` |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
@@ -154,9 +161,9 @@ isn't running, JARVIS starts it. Errors and start-up details go to
 | System | Health report incl. GPU/VRAM, lock, sleep, shutdown/restart (cancellable), PowerShell commands | low → high |
 | Delegation | OpenCode for coding tasks, Hermes CLI for long or skill-based jobs | high |
 | Security scanning | Code/dependency/secret SAST, web/TLS/DNS checks, authorized network scan; scope-gated, AI-triaged, **real scanner output only** | medium → high |
-| HERMES agents | Ten scoped security specialists (analyst, pentest, SOC, threat-intel, malware [static], forensics, network, vuln-research, automation, research) with a router and bounded delegation | varies (per tool) |
+| HERMES agents | Eleven scoped security specialists (analyst, pentest, SOC, threat-intel, malware [static], forensics, network, vuln-research, automation, research, bug-bounty) with a router and bounded delegation | varies (per tool) |
 | Authorized pentest | nmap → enumerate → scan → validate (sqlmap **detection mode**) → report, against lab targets you authorize; one word stops it | high |
-| Learning | RAG knowledge base (curated pack + CVEs + threat feeds + disclosed reports), human-gated LoRA fine-tune | low |
+| Learning | RAG knowledge base (curated pack + CVEs + threat feeds + disclosed reports + harvested bug-bounty write-ups), human-gated LoRA fine-tune | low |
 | Extensibility | Python plugins (`%USERPROFILE%\.jarvis\plugins`), external MCP servers as tools, JARVIS itself as an MCP server | configurable |
 
 ## Cybersecurity workstation (HERMES)
@@ -174,9 +181,10 @@ output rather than inventing findings. Full details in
   when installed), web checks (TLS, HTTP headers, DNS, Certificate-Transparency subdomains),
   authorized network scanning (`nmap`/`nuclei`/`nikto`), CVE intelligence (NVD, CISA KEV,
   EPSS), and HTML/CSV/JSON/PDF reports. The local model triages the **real** findings.
-* **HERMES specialist agents.** `hermes list` shows ten roles — Security Analyst, Penetration
+* **HERMES specialist agents.** `hermes list` shows eleven roles — Security Analyst, Penetration
   Tester, Vulnerability Researcher, SOC Analyst, Threat Intelligence, **Malware Analyst
-  (static-only)**, Network Security, Digital Forensics, Security Automation, Research. Each is
+  (static-only)**, Network Security, Digital Forensics, Security Automation, Research, and
+  **Bug Bounty Hunter** (authorized methodology + the disclosed-write-up library). Each is
   the local model wearing a role persona with its tools *narrowed* to that job; a router picks
   the right one ("ask the pentest agent to…") and agents can delegate sub-tasks. It adds no
   new power: every call still goes through the same approval policy, sandbox and audit log.
@@ -187,8 +195,11 @@ output rather than inventing findings. Full details in
 * **Learning (RAG, not retraining).** `knowledge seed` loads a curated, verified pack
   (OWASP/CWE/ATT&CK/NIST); `knowledge pull <name>` adds real disclosed reports
   (`hackerone-reports`, `payloads`, `owasp-cheatsheets`, or any GitHub markdown repo) as
-  untrusted community-trust material — retrieval only, **never** used for training. `ask
-  security <question>` answers from retrieved, cited knowledge. Turn on **continuous research**
+  untrusted community-trust material — retrieval only, **never** used for training.
+  `knowledge harvest bug-bounty-writeups` goes further: it indexes a curated index of real
+  bug-bounty write-ups **and** fetches the reachable external articles it links to (SSRF-guarded,
+  text only; paywalled/blocked/unreachable pages are recorded for review, never pretended-read).
+  `ask security <question>` answers from retrieved, cited knowledge. Turn on **continuous research**
   (`jarvis research on`) to refresh feeds + CVEs into the knowledge base every few hours in the
   background. Optional LoRA fine-tuning is a separate, human-gated, verified-only GPU/cloud step
   ([docs/TRAINING.md](docs/TRAINING.md)).

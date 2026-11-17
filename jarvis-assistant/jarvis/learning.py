@@ -165,6 +165,36 @@ def recent_cves(cfg, kb=None, limit: int = 15) -> list[dict]:
     return out
 
 
+def bugbounty_snapshot(cfg, kb=None, limit: int = 12) -> dict:
+    """Summarise the bug-bounty knowledge indexed into the RAG store — the harvested write-ups
+    and the curated index, grouped by vulnerability area, with recent titles and the count of
+    URLs that were skipped/unreachable at harvest time (recorded honestly, never pretended-read)."""
+    kb = kb or _kb(cfg)
+    with kb._lock:
+        passages = kb.conn.execute(
+            "SELECT COUNT(*) FROM knowledge WHERE source_type IN ('writeup','report')").fetchone()[0]
+        writeups = kb.conn.execute(
+            "SELECT COUNT(*) FROM knowledge WHERE source_type = 'writeup'").fetchone()[0]
+        by_area = kb.conn.execute(
+            "SELECT COALESCE(NULLIF(domain,''),'general') area, COUNT(*) n FROM knowledge "
+            "WHERE source_type IN ('writeup','report') GROUP BY area ORDER BY n DESC").fetchall()
+        recent = kb.conn.execute(
+            "SELECT title, url, domain FROM knowledge WHERE source_type IN ('writeup','report') "
+            "ORDER BY added DESC LIMIT ?", (limit,)).fetchall()
+    skipped = 0
+    review = cfg.home / "harvest-skipped.json"
+    try:
+        if review.exists():
+            skipped = len(json.loads(review.read_text(encoding="utf-8") or "[]"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        skipped = 0
+    return {"passages": passages, "writeups_fetched": writeups,
+            "by_area": {r["area"]: r["n"] for r in by_area},
+            "recent": [{"title": r["title"] or r["url"], "url": r["url"], "area": r["domain"] or "general"}
+                       for r in recent],
+            "skipped_recorded": skipped}
+
+
 # ------------------------------------------------------------------ status snapshot
 def status_snapshot(cfg, *, with_kb: bool = True) -> dict:
     snap = {

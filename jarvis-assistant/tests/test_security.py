@@ -229,8 +229,13 @@ def test_report_formats(tmp_path):
     js = reports.to_json(fs)
     import json as _j
     assert _j.loads(js)["summary"]["kev"] == 1
-    pdf = reports.write_report(fs, tmp_path, "pdf")
-    assert pdf.read_bytes()[:4] == b"%PDF"
+    try:                                     # PDF export needs the optional fpdf2 dependency
+        import fpdf  # noqa: F401
+    except ImportError:
+        fpdf = None
+    if fpdf is not None:
+        pdf = reports.write_report(fs, tmp_path, "pdf")
+        assert pdf.read_bytes()[:4] == b"%PDF"
     summ = reports.summarize(fs)
     assert summ["counts"] == {"Info": 0, "Low": 0, "Medium": 0, "High": 1, "Critical": 1}
     assert summ["kev"] == 1 and summ["total"] == 2 and summ["risk"] > 80

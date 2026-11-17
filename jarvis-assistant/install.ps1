@@ -88,19 +88,29 @@ Write-Step "Checking this computer (read-only)"
 Write-Step "Models (asks before each download)"
 if ($Yes) { & $venvPy -m jarvis setup --yes } else { & $venvPy -m jarvis setup }
 
+Write-Step "24/7 self-education service"
+Write-Host "Registering the background learning service (refreshes threat intel, CVEs and the"
+Write-Host "knowledge base while you work; runs headless, no microphone). Remove anytime with"
+Write-Host "'.\jarvis.cmd learn uninstall'."
+& $venvPy -m jarvis learn install
+
 if (-not $NoShortcut -and (Ask "Create a 'JARVIS' shortcut on the Desktop?")) {
     $desktop = [Environment]::GetFolderPath("Desktop")
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut((Join-Path $desktop "JARVIS.lnk"))
     $lnk.TargetPath = Join-Path $PSScriptRoot "jarvis.cmd"
     $lnk.WorkingDirectory = $PSScriptRoot
-    $lnk.Description = "JARVIS local assistant"
+    $lnk.Description = "JARVIS - one-click start (activates 24/7 learning, then opens the assistant)"
+    # Use the terminal icon so the one-click launcher is recognisable on the Desktop.
+    $lnk.IconLocation = "$env:SystemRoot\System32\cmd.exe,0"
     $lnk.Save()
-    Write-Host "Shortcut created."
+    Write-Host "Desktop shortcut 'JARVIS' created - double-click it to start everything."
 }
 
 Write-Step "Done"
-Write-Host "Start JARVIS:        .\jarvis.cmd            (voice + text + HUD)"
+Write-Host "One-click start:     double-click the Desktop 'JARVIS' shortcut, or .\jarvis.cmd"
+Write-Host "                     (activates 24/7 learning in the background, then opens JARVIS)"
 Write-Host "Text only:           .\jarvis.cmd chat"
+Write-Host "Learning status:     .\jarvis.cmd learn status"
+Write-Host "Bug-bounty library:  .\jarvis.cmd knowledge harvest bug-bounty-writeups --max 25"
 Write-Host "Verify everything:   .\jarvis.cmd selftest --audio"
-Write-Host "Compare models:      .\jarvis.cmd bench"

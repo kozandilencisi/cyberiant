@@ -213,6 +213,30 @@ _add(Role(
               "best practice", "guidance", "compare", "overview", "teach"),
 ))
 
+_add(Role(
+    key="bugbounty",
+    name="Bug Bounty Hunter",
+    summary="Applies authorized bug-bounty methodology and a library of real disclosed write-ups.",
+    persona=("You are the bug-bounty specialist. You know the methodology end to end — recon and "
+             "attack-surface mapping, then systematic testing of every web/API vulnerability class "
+             "(access control/IDOR, auth/session/JWT, injection, SSRF, XSS, business logic, WAF/"
+             "filter bypasses such as encoding a blocked value), then verification and responsible "
+             "reporting. You draw on JARVIS's indexed library of real disclosed write-ups "
+             "(knowledge_search / ask_security) to find how a class was actually found and proven, "
+             "and you can pull more in with harvest_bugbounty. You ONLY ever work against targets "
+             "the user owns or that are explicitly in an authorized program's scope (check "
+             "security_scope first), you keep every test non-destructive, and any proof-of-concept "
+             "is minimal. You confirm and explain weaknesses and write up a clear, reproducible "
+             "report; you never weaponize, exfiltrate or go beyond scope. Hand heavy active "
+             "scanning to the Penetration Tester."),
+    tools=("harvest_bugbounty", "learn_from_resource", "list_learning_resources", "teach_jarvis",
+           "security_scope", "discover_content", "test_sql_injection",
+           "lookup_cve", "list_findings", "explain_finding", "security_report"),
+    keywords=("bug bounty", "bounty", "write-up", "writeup", "hackerone", "bugcrowd", "vdp",
+              "disclosure", "idor", "poc", "proof of concept", "waf bypass", "filter bypass",
+              "payload", "methodology", "recon the program", "report the bug", "hunt", "h1"),
+))
+
 
 DEFAULT_ROLE = "analyst"
 

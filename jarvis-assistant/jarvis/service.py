@@ -118,6 +118,32 @@ def control_learning(cfg, action: str) -> int:
     return proc.returncode
 
 
+def ensure_learning(cfg) -> int:
+    """Idempotently make sure the 24/7 self-education service is installed AND running.
+
+    Safe to call on every launch: it registers the Task Scheduler job the first time, then
+    starts it (the task's IgnoreNew policy means a second start never spawns a duplicate). It
+    never fails the caller — a problem is reported and the assistant still opens. It does NOT
+    override a user's explicit `learn pause`: the daemon honours that flag internally and idles.
+    """
+    if sys.platform != "win32":
+        print("24/7 learning uses Windows Task Scheduler — set it up on the Windows PC. "
+              "To run the loop in the foreground here:  jarvis learn run")
+        return 0
+    installed = _schtasks("/Query", "/TN", LEARN_TASK).returncode == 0
+    if not installed:
+        if install_learning(cfg) != 0:   # also persists research.enabled = True
+            print("Continuous learning could not be registered; opening the assistant anyway.")
+            return 0
+    run = _schtasks("/Run", "/TN", LEARN_TASK)
+    if run.returncode == 0:
+        print("Continuous learning: ACTIVE — 24/7 self-education is running in the background.")
+    else:
+        detail = (run.stderr or run.stdout).strip()[:140]
+        print("Continuous learning: installed (it starts at sign-in). " + detail)
+    return 0
+
+
 def _windows_user() -> str:
     user = os.environ.get("USERNAME") or getpass.getuser()
     domain = os.environ.get("USERDOMAIN")

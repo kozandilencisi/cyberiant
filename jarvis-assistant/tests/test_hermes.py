@@ -53,7 +53,7 @@ def _call(name, args):
 def test_all_roles_reference_real_tools(tmp_path):
     jv = _build(tmp_path)
     assert R.validate_roles(jv.registry) == []
-    assert len(R.ROLES) == 10
+    assert len(R.ROLES) == 11
 
 
 @pytest.mark.parametrize("task,expected", [
@@ -67,6 +67,8 @@ def test_all_roles_reference_real_tools(tmp_path):
     ("check the TLS certificate and DNS posture of the server", "netsec"),
     ("what should I fix first", "soc"),
     ("explain how kerberoasting works", "research"),
+    ("find a hackerone write-up showing how this IDOR was found", "bugbounty"),
+    ("walk me through the bug bounty methodology for this program", "bugbounty"),
 ])
 def test_routing(task, expected):
     assert R.route(task) == expected
