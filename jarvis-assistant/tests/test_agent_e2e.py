@@ -8,7 +8,6 @@ import os
 import time
 
 import pytest
-
 from conftest import ollama_up
 
 MODEL = os.environ.get("JARVIS_TEST_MODEL", "qwen3.5:4b")

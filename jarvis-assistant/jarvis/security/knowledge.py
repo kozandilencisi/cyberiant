@@ -27,9 +27,9 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 from ..logs import log
 
@@ -58,7 +58,7 @@ def _unpack(blob: bytes) -> array.array:
 def _cosine(a, b) -> float:
     if len(a) != len(b):
         return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     return dot / (na * nb) if na and nb else 0.0
@@ -183,7 +183,7 @@ class KnowledgeBase:
         if not pending:
             return {"added": 0, "skipped": skipped}
         vectors = self._embed([c for _d, c, _h in pending]) or [None] * len(pending)
-        for (doc, chunk, h), vec in zip(pending, vectors):
+        for (doc, chunk, h), vec in zip(pending, vectors, strict=False):
             cves = sorted({c.upper() for c in (doc.cves or [])} | {c.upper() for c in _CVE.findall(chunk)})
             verified = 0
             if vec is not None and near_dup < 1.0:
@@ -259,7 +259,7 @@ class KnowledgeBase:
             args.append(domain)
         with self._lock:
             rows = self.conn.execute(base, args).fetchall()
-        q_terms = set(w.lower() for w in _WORD.findall(query))
+        q_terms = {w.lower() for w in _WORD.findall(query)}
         scored = []
         qv = qvec[0] if qvec else None
         for r in rows:
@@ -267,7 +267,7 @@ class KnowledgeBase:
             if qv is not None and r["embedding"] is not None:
                 sim = _cosine(qv, _unpack(r["embedding"]))
             # keyword overlap as a fallback / booster (works even with no embeddings)
-            terms = set(w.lower() for w in _WORD.findall(r["text"]))
+            terms = {w.lower() for w in _WORD.findall(r["text"])}
             overlap = len(q_terms & terms) / (len(q_terms) or 1)
             score = 0.75 * sim + 0.25 * overlap if qv is not None else overlap
             score += 0.03 * r["trust"] + (0.05 if r["verified"] else 0.0)
@@ -336,7 +336,7 @@ class KnowledgeBase:
             return 0
         vecs = self._embed([r["text"] for r in rows]) or []
         done = 0
-        for r, v in zip(rows, vecs):
+        for r, v in zip(rows, vecs, strict=False):
             with self._lock:
                 self.conn.execute("UPDATE knowledge SET embedding=?, model=? WHERE id=?",
                                   (_pack(v), self.embed_model, r["id"]))

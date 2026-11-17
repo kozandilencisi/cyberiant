@@ -5,8 +5,9 @@ import json
 import re
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 from ..events import EventBus
 from ..permissions import AuditLog, PathGuard, PermissionPolicy
@@ -34,12 +35,12 @@ class TurnState:
 
 @dataclass
 class ToolContext:
-    cfg: "Config"
-    llm: "Ollama"
+    cfg: Config
+    llm: Ollama
     paths: PathGuard
     bus: EventBus
-    memory: "Memory | None" = None
-    scheduler: "Scheduler | None" = None
+    memory: Memory | None = None
+    scheduler: Scheduler | None = None
     turn: TurnState = field(default_factory=TurnState)
     say: Callable[[str], None] | None = None   # speak/print a side message
     run_steps: Callable[[str, list[str]], str] | None = None  # run a list of instructions (routines)

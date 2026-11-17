@@ -42,6 +42,7 @@ def _version(cmd: list[str]) -> str:
 
 def inspect(cfg: Config) -> dict:
     import psutil
+
     from .tools.integrations import find_hermes, find_opencode
     report: dict = {}
     vm = psutil.virtual_memory()

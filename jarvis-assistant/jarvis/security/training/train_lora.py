@@ -42,9 +42,9 @@ def main(argv=None) -> int:
     try:
         import torch
         from datasets import load_dataset
+        from transformers import TrainingArguments
         from trl import SFTTrainer
         from unsloth import FastLanguageModel, is_bfloat16_supported
-        from transformers import TrainingArguments
     except ImportError as exc:
         print(f"Training dependencies not installed ({exc}).\n"
               "Install on a CUDA GPU box:  pip install 'unsloth[cu121]' trl datasets\n"

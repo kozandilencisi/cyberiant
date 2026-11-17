@@ -97,6 +97,13 @@ WAKE_MODELS = {
 
 
 def voice_models(cfg: Config, assume_yes: bool = False) -> None:
+    # Voice is an optional extra and the app is browser-first. Only download the (~800 MB) voice
+    # models if the voice stack is actually installed (pip install -e ".[voice]").
+    try:
+        import sounddevice  # noqa: F401
+    except Exception:
+        print("Voice extra not installed — skipping voice models (the browser app needs none).")
+        return
     files = list(FILES)
     wake = str(cfg.get("voice.wake_word", "hey_jarvis")).removesuffix("_v0.1")
     if wake in WAKE_MODELS:

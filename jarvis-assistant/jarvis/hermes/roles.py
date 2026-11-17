@@ -13,7 +13,7 @@ shrinking a role.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # Tools every specialist can use: reason, look things up, read (never write) the local
 # machine, consult the shared knowledge base, and hand a sub-task to a teammate.
@@ -70,8 +70,8 @@ class Role:
         return set(BASE_TOOLS) | set(self.tools)
 
     def system_prompt(self, depth: int, max_depth: int) -> str:
-        can_delegate = (f"You may hand a sub-task outside your expertise to a teammate with "
-                        f"delegate_to (use list_agents to see them)."
+        can_delegate = ("You may hand a sub-task outside your expertise to a teammate with "
+                        "delegate_to (use list_agents to see them)."
                         if depth < max_depth else
                         "You are at the delegation limit: do this yourself, do not delegate.")
         return (f"You are the {self.name} on HERMES, a team of cybersecurity specialists "

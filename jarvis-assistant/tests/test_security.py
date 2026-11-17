@@ -173,7 +173,7 @@ def test_correlation_merges_cross_scanner_duplicates():
                 location="x: left-pad@1.0", cve=["CVE-2222-2"])
     merged = correlate([a, b, c])
     assert len(merged) == 2                                        # a and b merged, c separate
-    dep = [f for f in merged if "CVE-2019-10744" in f.cve][0]
+    dep = next(f for f in merged if "CVE-2019-10744" in f.cve)
     assert "also_found_by" in dep.raw
 
 
@@ -230,7 +230,7 @@ def test_report_formats(tmp_path):
     import json as _j
     assert _j.loads(js)["summary"]["kev"] == 1
     try:                                     # PDF export needs the optional fpdf2 dependency
-        import fpdf  # noqa: F401
+        import fpdf
     except ImportError:
         fpdf = None
     if fpdf is not None:
@@ -250,8 +250,8 @@ def test_report_write_bad_format(tmp_path):
 # ---------------------------------------------------------------- tool-level scope gate
 def _ctx(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))
-    from jarvis.config import Config
     from jarvis.app import build
+    from jarvis.config import Config
     jv = build(Config({"memory": {"enabled": False}, "permissions": {"allowed_roots": [str(tmp_path)]}},
                       home=tmp_path / "jhome"), with_mcp=False, log=lambda *_: None)
     import jarvis.tools.security as S
@@ -419,7 +419,7 @@ def test_scan_does_not_follow_symlinks_out_of_scope(tmp_path, monkeypatch):
     (proj / "innocent.py").symlink_to(secret)                    # link pointing out of scope
     (proj / "real.py").write_text("x = 1")
     S.authorize_scan_target(ctx, str(proj), "self", "t")
-    res = S.scan_code(ctx, str(proj), triage=False)
+    S.scan_code(ctx, str(proj), triage=False)
     # the out-of-scope private key must NOT appear as a finding
     fl = S.list_findings(ctx, min_severity="info")["findings"]
     assert not any("Private key" in f["title"] for f in fl)
@@ -516,7 +516,6 @@ def test_http_check_does_not_follow_cross_host_redirect(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     from jarvis.security.scanners import web
     # point the check at our local server; it must analyze the 302 response, not chase the Location
-    orig = web.urllib.request.Request
     # call the low-level opener path directly against our URL
     req = web.urllib.request.Request(f"http://127.0.0.1:{port}/", headers={"User-Agent": "t"})
     opener = web.urllib.request.build_opener(web._SameHostRedirect("127.0.0.1"))
@@ -558,7 +557,8 @@ def test_security_tools_hidden_until_needed(tmp_path, monkeypatch):
     ex, reg = jv.executor, jv.registry
     sec = {n for n, t in reg.tools.items() if t.group == "security"}
     assert len(sec) > 20                                   # it is a big toolset
-    vis = lambda: {t.name for t in reg.enabled(ex.denied_tools())}
+    def vis():
+        return {t.name for t in reg.enabled(ex.denied_tools())}
     # default (auto), no security intent: only the entry tools are exposed
     ex.ctx.security_mode = False
     assert vis() & sec == SECURITY_ENTRY

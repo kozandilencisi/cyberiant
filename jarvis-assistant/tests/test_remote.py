@@ -89,7 +89,7 @@ def rsa(tmp_path_factory):
 
 
 def _verifier(rsa, **kw):
-    args = dict(team="myteam", aud=AUD, emails=[ME], service_tokens=[WATCH_ID], fetch_keys=lambda: rsa.jwks)
+    args = {"team": "myteam", "aud": AUD, "emails": [ME], "service_tokens": [WATCH_ID], "fetch_keys": lambda: rsa.jwks}
     args.update(kw)
     return AccessVerifier(**args)
 
@@ -498,7 +498,7 @@ def test_cli_on_changes_nothing_when_tailscale_fails(jhome, fake_ts, monkeypatch
 
 def test_cli_device_keys(jhome, capsys):
     assert remote.cli(_cfg(jhome), "key-add", "watch") == 0
-    key = [w for w in capsys.readouterr().out.split() if w.startswith("jk_")][0]
+    key = next(w for w in capsys.readouterr().out.split() if w.startswith("jk_"))
     assert DeviceKeys(jhome).verify(key) == "watch"
     assert remote.cli(_cfg(jhome), "key-list") == 0 and "watch" in capsys.readouterr().out
     assert remote.cli(_cfg(jhome), "key-add", "bad;name") == 2
@@ -844,6 +844,7 @@ def test_supervisor_restarts_a_hung_jarvis(jhome):
 
 def test_task_scheduler_definition():
     import xml.etree.ElementTree as ET
+
     from jarvis.service import task_xml
     xml = task_xml("PC\\Ahmet & Co", r"C:\JARVIS\.venv\Scripts\pythonw.exe", r"C:\JARVIS")
     ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}

@@ -17,8 +17,8 @@ base deduplicates by content hash), so re-seeding after an update only adds what
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .knowledge import Doc, KnowledgeBase
 from .learn import _domain_of

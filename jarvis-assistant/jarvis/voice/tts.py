@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
@@ -189,8 +189,8 @@ class Speaker:
         self.player = player or Player()
         self.on_state = on_state
         self._buffer = ""
-        self._text_q: "queue.Queue[str | None]" = queue.Queue()
-        self._audio_q: "queue.Queue[tuple[np.ndarray, int] | None]" = queue.Queue()
+        self._text_q: queue.Queue[str | None] = queue.Queue()
+        self._audio_q: queue.Queue[tuple[np.ndarray, int] | None] = queue.Queue()
         self._gen = 0
         self._pending = 0
         self._lock = threading.Lock()

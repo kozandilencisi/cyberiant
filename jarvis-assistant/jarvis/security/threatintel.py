@@ -81,7 +81,7 @@ def _parse_date(value: str) -> float:
         try:
             d = dt.datetime.strptime(value.replace("GMT", "+0000"), fmt)
             if d.tzinfo is None:
-                d = d.replace(tzinfo=dt.timezone.utc)
+                d = d.replace(tzinfo=dt.UTC)
             return d.timestamp()
         except ValueError:
             continue
@@ -286,7 +286,7 @@ class ThreatIntel:
         d = dict(r)
         d["categories"] = json.loads(d.get("categories") or "[]")
         d["cves"] = json.loads(d.get("cves") or "[]")
-        d["published_iso"] = (dt.datetime.fromtimestamp(d["published"], dt.timezone.utc).isoformat()
+        d["published_iso"] = (dt.datetime.fromtimestamp(d["published"], dt.UTC).isoformat()
                               if d.get("published") else "")
         return d
 

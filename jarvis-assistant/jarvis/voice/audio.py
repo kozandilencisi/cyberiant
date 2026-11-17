@@ -34,7 +34,7 @@ def _device(value: str | int | None):
 def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
     if src == dst or len(x) == 0:
         return x
-    n = int(round(len(x) * dst / src))
+    n = round(len(x) * dst / src)
     t_src = np.linspace(0.0, 1.0, num=len(x), endpoint=False)
     t_dst = np.linspace(0.0, 1.0, num=n, endpoint=False)
     return np.interp(t_dst, t_src, x.astype(np.float32)).astype(x.dtype if x.dtype != np.int16
@@ -46,7 +46,7 @@ class MicStream:
 
     def __init__(self, device: str | int | None = None):
         self.device = _device(device)
-        self.q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=400)
+        self.q: queue.Queue[np.ndarray] = queue.Queue(maxsize=400)
         self._stream = None
         self._rate = RATE
         self._pending = np.zeros(0, dtype=np.int16)

@@ -26,7 +26,7 @@ class GUID(ctypes.Structure):
                 ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
 
     @classmethod
-    def from_string(cls, text: str) -> "GUID":
+    def from_string(cls, text: str) -> GUID:
         u = uuid.UUID(text)
         g = cls()
         g.Data1, g.Data2, g.Data3 = u.fields[0], u.fields[1], u.fields[2]
@@ -463,8 +463,9 @@ def notify(title: str, message: str) -> None:
 
 
 def gpu_info() -> list[dict]:
-    from . import run_hidden
     import shutil
+
+    from . import run_hidden
     exe = shutil.which("nvidia-smi")
     if not exe:
         default = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"

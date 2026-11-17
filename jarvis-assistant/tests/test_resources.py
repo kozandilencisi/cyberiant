@@ -6,8 +6,8 @@ import tarfile
 
 import pytest
 
-from jarvis.security.knowledge import KnowledgeBase
 from jarvis.security import resources as R
+from jarvis.security.knowledge import KnowledgeBase
 from jarvis.tools.context import ToolError
 
 
@@ -157,10 +157,10 @@ def test_targz_reader_stops_at_member_cap(monkeypatch):
 # ------------------------------------------------------------------ tool wrapper
 def test_learn_from_resource_tool_rejects_bad_target(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "jhome"))
+    import jarvis.tools.security as S
     from jarvis.app import build
     from jarvis.config import Config
     from jarvis.permissions import ApproveAllApprover
-    import jarvis.tools.security as S
     S._STATE.clear()
     jv = build(Config({"memory": {"enabled": False}}, home=tmp_path / "jhome"),
                with_mcp=False, approver=ApproveAllApprover(), log=lambda *_: None)

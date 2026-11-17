@@ -44,7 +44,7 @@ class Console:
         self.broker = ApprovalBroker(jv.bus)
         jv.approver.inner = self.broker
         self.broker.hooks.append(self._terminal_approval)
-        self.jobs: "queue.Queue[tuple[str, str, dict | None]]" = queue.Queue()
+        self.jobs: queue.Queue[tuple[str, str, dict | None]] = queue.Queue()
         self._streaming = False
         self._lock = threading.Lock()
         self._remote_pending = 0
@@ -452,7 +452,7 @@ class Console:
         print(f"  {ok(agents > 0)} Cybersecurity agents")
         print(f"  {ok(learning)} Learning engine")
         print(f"  {ok(self.hud is not None)} Browser server")
-        print(f"  Approved models (pick in the browser — one loads at a time):")
+        print("  Approved models (pick in the browser — one loads at a time):")
         for mm in M.APPROVED_MODELS:
             av = mm["id"] in installed
             tail = "" if av else f"   {AMBER}ollama pull {mm['id']}{RESET}"

@@ -5,8 +5,7 @@ import os
 import pytest
 
 from jarvis.security.findings import Finding
-from jarvis.security.threatintel import (DEFAULT_FEEDS, Feed, ThreatIntel, parse_feed,
-                                         valid_feed_url)
+from jarvis.security.threatintel import DEFAULT_FEEDS, Feed, ThreatIntel, parse_feed, valid_feed_url
 
 NET = pytest.mark.skipif(not os.environ.get("JARVIS_NET_TESTS"), reason="set JARVIS_NET_TESTS=1")
 

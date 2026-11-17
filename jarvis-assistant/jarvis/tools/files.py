@@ -203,7 +203,7 @@ def search_in_files(ctx: ToolContext, text: str, folder: str = "Documents",
                 _check_real(ctx, full)
                 if full.stat().st_size > 2_000_000:
                     continue
-                with open(full, "r", encoding="utf-8", errors="ignore") as fh:
+                with open(full, encoding="utf-8", errors="ignore") as fh:
                     for lineno, line in enumerate(fh, 1):
                         if needle in line.lower():
                             results.append(f"{full}:{lineno}: {line.strip()[:160]}")

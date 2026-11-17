@@ -10,8 +10,8 @@ import queue
 import re
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Callable
 
 import numpy as np
 
@@ -59,7 +59,7 @@ class VoiceLoop:
         self._pending = 0                 # spoken turns submitted but not yet answered
         self._follow_up_ok = False
         self._pending_lock = threading.Lock()
-        self.captures: "queue.Queue[Future]" = queue.Queue()
+        self.captures: queue.Queue[Future] = queue.Queue()
         self.follow_up_until = 0.0
         self.running = False
         self.ptt = threading.Event()
@@ -164,7 +164,7 @@ class VoiceLoop:
             speech = self.vad.is_speech(chunk, 0.5)
             if not started:
                 waited += 1
-                frames = (frames + [chunk])[-4:]  # keep ~0.3 s pre-roll
+                frames = ([*frames, chunk])[-4:]  # keep ~0.3 s pre-roll
                 if speech:
                     started = True
                 elif waited > wait_blocks:

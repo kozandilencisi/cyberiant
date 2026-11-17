@@ -46,7 +46,7 @@ def check_tls(host: str, port: int = 443, timeout: float = 10) -> list[Finding]:
                 der = ss.getpeercert(binary_form=True)
                 version = ss.version()
                 cipher = ss.cipher()
-    except (socket.gaierror, socket.timeout, ConnectionError, ssl.SSLError, OSError) as exc:
+    except (TimeoutError, socket.gaierror, ConnectionError, ssl.SSLError, OSError) as exc:
         return [Finding(title=f"Could not complete TLS handshake with {target}", scanner="tls",
                         severity=Severity.INFO, target=host, category="tls", location=target,
                         description=f"{type(exc).__name__}: {exc}", confidence="high",
@@ -77,7 +77,7 @@ def check_tls(host: str, port: int = 443, timeout: float = 10) -> list[Finding]:
     # expiry
     not_after = _cert_not_after(cert, der)
     if not_after is not None:
-        days = (not_after - dt.datetime.now(dt.timezone.utc)).days
+        days = (not_after - dt.datetime.now(dt.UTC)).days
         if days < 0:
             findings.append(Finding(title="TLS certificate has expired", scanner="tls",
                 severity=Severity.HIGH, target=host, category="tls", location=target, cwe=["CWE-298"],
@@ -95,7 +95,7 @@ def _cert_not_after(cert: dict, der: bytes):
     try:
         if cert and cert.get("notAfter"):
             return dt.datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(
-                tzinfo=dt.timezone.utc)
+                tzinfo=dt.UTC)
     except (ValueError, KeyError):
         pass
     return None
@@ -145,7 +145,7 @@ def check_http_headers(host: str, timeout: float = 12, allow_private: bool = Fal
     except urllib.error.HTTPError as exc:
         headers = {k.lower(): v for k, v in exc.headers.items()} if exc.headers else {}
         set_cookies = []
-    except (urllib.error.URLError, socket.timeout, OSError) as exc:
+    except (TimeoutError, urllib.error.URLError, OSError) as exc:
         return [Finding(title=f"Could not fetch {url}", scanner="http", severity=Severity.INFO,
                         target=host, category="http", location=url, confidence="high",
                         description=f"{type(exc).__name__}: {exc}")]

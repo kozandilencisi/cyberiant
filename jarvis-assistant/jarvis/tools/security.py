@@ -453,6 +453,7 @@ def learn_now(ctx: ToolContext) -> dict:
     seeded = 0
     if kb.stats()["chunks"] == 0:          # first run: seed the bundled curated knowledge
         from pathlib import Path
+
         from ..security.seed import seed_knowledge
         seeded = seed_knowledge(kb, Path(__file__).resolve().parents[2], progress=say).get(
             "curated_added", 0)
@@ -609,8 +610,8 @@ def evaluate_security_knowledge(ctx: ToolContext) -> dict:
 def _pentester(ctx: ToolContext):
     _activate(ctx)
     if "pentester" not in _STATE:
-        from ..security.pentest import Pentester
         from ..audit import AuditLog
+        from ..security.pentest import Pentester
         pt = Pentester(_store(ctx), _intel(ctx), audit=AuditLog(ctx.cfg.audit_path))
         # the HUD "stop" button and a spoken "stop" both emit notice_stop -> emergency stop
         ctx.bus.subscribe(lambda kind, _d: pt.stop() if kind == "notice_stop" else None)
@@ -647,8 +648,8 @@ def pentest(ctx: ToolContext, target: str) -> dict:
 def test_sql_injection(ctx: ToolContext, url: str, param: str = "") -> dict:
     host, url = _authorized_target(ctx, url, require_url=True)
     from ..security.scanners import netscan
-    if not _pentester(ctx) or not netscan.shutil.which("sqlmap") and not __import__("pathlib").Path(
-            __import__("sys").executable).with_name("sqlmap").exists():
+    if not _pentester(ctx) or (not netscan.shutil.which("sqlmap") and not __import__("pathlib").Path(
+            __import__("sys").executable).with_name("sqlmap").exists()):
         return {"ran": False, "note": "sqlmap is not installed. Install it (pip install sqlmap) and retry."}
     say = ctx.say or (lambda _s: None)
     say(f"Running sqlmap against {url} (detection mode)…")

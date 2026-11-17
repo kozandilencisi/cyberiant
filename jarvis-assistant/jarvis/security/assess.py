@@ -12,8 +12,8 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .findings import Finding, FindingStore, Severity
 from .intel import Intel

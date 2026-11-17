@@ -155,7 +155,7 @@ _WINDOWS_FALLBACK = {
 def _match_app(query: str, apps: list[dict]) -> dict | None:
     q = query.strip().lower()
     names = {a["name"].lower(): a for a in apps}
-    candidates = [q] + _ALIASES.get(q, [])
+    candidates = [q, *_ALIASES.get(q, [])]
     for c in candidates:
         if c in names:
             return names[c]

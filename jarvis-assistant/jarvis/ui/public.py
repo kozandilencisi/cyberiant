@@ -79,7 +79,7 @@ class AccessVerifier:
 
     def _fetch_keys(self) -> dict:
         url = f"https://{self.team}/cdn-cgi/access/certs"
-        with urllib.request.urlopen(url, timeout=10) as resp:     # noqa: S310 (fixed https host)
+        with urllib.request.urlopen(url, timeout=10) as resp:
             return json.loads(resp.read(200_000))
 
     def _key(self, kid: str) -> tuple[int, int] | None:

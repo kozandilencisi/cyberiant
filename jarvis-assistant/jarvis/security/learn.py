@@ -15,8 +15,8 @@ retrains the model (that is the separate, human-gated training pipeline).
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .knowledge import Doc, KnowledgeBase
 

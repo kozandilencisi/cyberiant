@@ -15,7 +15,8 @@ import re
 import subprocess
 import sys
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from . import __version__
 from .tools.registry import Registry, Risk, Tool
@@ -163,7 +164,7 @@ def _tool_name(server: str, tool: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_]", "_", f"{server}_{tool}")[:64]
 
 
-def _bind(client: "McpClient", tool_name: str):
+def _bind(client: McpClient, tool_name: str):
     """Closure without keyword defaults, so server-declared parameters can't collide."""
     def call(ctx, **kwargs):
         return client.call(tool_name, kwargs)

@@ -46,7 +46,7 @@ def _dns(name: str, rtype: str) -> dict:
 def _answers(name: str, rtype: str) -> list[str]:
     try:
         d = _dns(name, rtype)
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError):  # noqa: F821
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
         return []
     return [a.get("data", "").strip('"') for a in d.get("Answer", []) if a.get("type")]
 
@@ -65,7 +65,7 @@ def discover_subdomains(domain: str, limit: int = 500) -> tuple[list[str], list[
                         subs.add(nm)
             if len(subs) >= limit:
                 break
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError):  # noqa: F821
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
         unavailable = True
     hosts = sorted(subs)[:limit]
     findings: list[Finding] = []
@@ -136,6 +136,6 @@ def check_dns_security(domain: str) -> list[Finding]:
                 target=domain, category="dns", location=domain, attack=["T1557.002"],
                 description="Responses are not DNSSEC-signed/validated, so DNS answers are easier to spoof.",
                 recommendation="Enable DNSSEC at your DNS provider and registrar.", confidence="medium"))
-    except (urllib.error.URLError, OSError, ValueError):  # noqa: F821
+    except (urllib.error.URLError, OSError, ValueError):
         pass
     return findings

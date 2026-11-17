@@ -12,8 +12,8 @@ import json
 import re
 import statistics
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from .agent import SYSTEM_PROMPT
 from .llm import Ollama, OllamaError

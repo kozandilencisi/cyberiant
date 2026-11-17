@@ -7,17 +7,11 @@ from __future__ import annotations
 
 import copy
 import os
-import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
-from .models import DEFAULT_MODEL as _DEFAULT_MODEL   # the approved default chat model
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - guarded by pyproject's requires-python
-    raise RuntimeError("JARVIS needs Python 3.11 or newer")
-
+from .models import DEFAULT_MODEL as _DEFAULT_MODEL  # the approved default chat model
 
 DEFAULTS: dict[str, Any] = {
     "llm": {
@@ -247,7 +241,7 @@ class Config:
         self.data = _merge(DEFAULTS, data)
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "Config":
+    def load(cls, path: Path | None = None) -> Config:
         home = jarvis_home()
         path = path or home / "config.toml"
         data: dict = {}
@@ -371,7 +365,7 @@ def _set_toml_scalar(content: str, section: str, key: str, value: str) -> str:
     return _set_toml_line(content, section, key, _toml_literal(key, str(value)))
 
 
-def persist_setting(cfg: "Config", dotted: str, value) -> None:
+def persist_setting(cfg: Config, dotted: str, value) -> None:
     """Set a ``section.key`` value in the live config AND write it to the user's config.toml
     (bool/int/float/str), preserving the rest of the file. Only top-level ``section.key``."""
     section, _, key = dotted.partition(".")
@@ -385,7 +379,7 @@ def persist_setting(cfg: "Config", dotted: str, value) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def apply_power_mode(cfg: "Config", name: str) -> str:
+def apply_power_mode(cfg: Config, name: str) -> str:
     """Write a named permission preset to the user's config.toml. Returns a status message.
     Never touches the safety rails — only ``permissions.auto_approve``."""
     name = (name or "").strip().lower()
@@ -403,7 +397,7 @@ def apply_power_mode(cfg: "Config", name: str) -> str:
             "audit log are unchanged. Restart JARVIS for it to take effect.")
 
 
-def current_power_mode(cfg: "Config") -> str:
+def current_power_mode(cfg: Config) -> str:
     """Name the active preset from the live auto_approve level, or 'custom'."""
     level = str(cfg.get("permissions.auto_approve", "low")).lower()
     for pname, preset in POWER_MODES.items():

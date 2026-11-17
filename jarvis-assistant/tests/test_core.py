@@ -10,8 +10,7 @@ from jarvis.approvals import ApprovalBroker, parse_yes_no
 from jarvis.config import Config
 from jarvis.events import EventBus
 from jarvis.memory import Memory
-from jarvis.permissions import (ApproveAllApprover, AuditLog, DenyAllApprover, PathGuard,
-                                PermissionPolicy)
+from jarvis.permissions import ApproveAllApprover, AuditLog, DenyAllApprover, PathGuard, PermissionPolicy
 from jarvis.scheduler import Scheduler
 from jarvis.tools.context import ToolContext, ToolExecutor
 from jarvis.tools.productivity import parse_when
@@ -239,8 +238,8 @@ def test_allow_override_ignored_after_untrusted_input():
 
 
 def test_cmd_shim_rejects_metacharacters():
-    from jarvis.tools.integrations import _check_shim
     from jarvis.tools.context import ToolError
+    from jarvis.tools.integrations import _check_shim
     _check_shim("C:/x/opencode.exe", 'fix "bug" & more')            # real exe: args are safe
     with pytest.raises(ToolError):
         _check_shim("C:/x/hermes.cmd", "do it & calc.exe")
@@ -365,6 +364,7 @@ def test_text_tool_call_recovery():
 
 def test_approval_broker_first_answer_wins():
     import threading
+
     from jarvis.permissions import ApprovalRequest
     bus = EventBus()
     broker = ApprovalBroker(bus)

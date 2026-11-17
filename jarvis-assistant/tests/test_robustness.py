@@ -5,8 +5,8 @@ import threading
 import time
 
 import pytest
-
 from conftest import MODELS
+
 from jarvis.config import Config, ConfigError
 from jarvis.events import EventBus
 from jarvis.llm import ChatResult, Ollama, OllamaError
@@ -51,7 +51,7 @@ def test_turn_always_completes(tmp_path, exc, expect):
     assert expect in answer.lower()
     kinds = [k for k, _ in events]
     assert "assistant" in kinds and kinds[-1] == "state"          # UI leaves "thinking"
-    assert [d for k, d in events if k == "assistant"][0]["channel"] == "voice"
+    assert next(d for k, d in events if k == "assistant")["channel"] == "voice"
     assert not jv.agent.busy.is_set()
 
 
@@ -279,6 +279,7 @@ def test_ollama_is_started_when_not_running(tmp_path, monkeypatch):
     import os
     import stat
     import sys
+
     from jarvis.__main__ import _start_ollama
     if sys.platform == "win32":
         pytest.skip("POSIX stand-in script")
@@ -314,6 +315,7 @@ def test_programs_in_current_folder_are_never_run(tmp_path, monkeypatch):
     import os
     import stat
     import sys
+
     from jarvis import platform as plat
     planted = tmp_path / ("ollama.bat" if sys.platform == "win32" else "ollama")
     planted.write_text("echo pwned")

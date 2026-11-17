@@ -57,7 +57,6 @@ def _start_ollama(llm, wait: float = 25) -> bool:
     import subprocess
     import time
     from pathlib import Path
-
     from urllib.parse import urlparse
 
     from . import platform as plat
@@ -244,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "json", False):
             print(_json.dumps(report, indent=2))
             return 0
-        m = lambda ok: "OK" if ok else "--"   # noqa: E731
+        m = lambda ok: "OK" if ok else "--"
         print(f"JARVIS {report['version']} — system health\n")
         print(f"  [{m(ollama_up)}] Ollama           : {('up ' + str(ver)) if ollama_up else 'not reachable (start Ollama)'}")
         print(f"  [{m(model_ok)}] Chat model       : {model} {'installed' if model_ok else '(run: jarvis setup)'}")
@@ -292,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Fine-tune pre-flight — verdict: {pc['verdict'].upper()}")
             print(f"  base          : {pc['base']} (~{pc['params_b']:g}B)")
             deps = pc["deps"]
-            print(f"  training deps : " + ", ".join(f"{m} {'ok' if ok else 'MISSING'}" for m, ok in deps.items()))
+            print("  training deps : " + ", ".join(f"{m} {'ok' if ok else 'MISSING'}" for m, ok in deps.items()))
             print(f"  CUDA GPU      : {'yes' if pc['cuda'] else ('no' if pc['cuda'] is False else 'unknown (torch not installed)')}")
             print(f"  VRAM          : total {pc['vram_total_mb'] or '?'}MB, free now {pc['vram_free_now_mb'] if pc['vram_free_now_mb'] is not None else '?'}MB, "
                   f"needs ~{pc['vram_needed_mb']}MB")
@@ -414,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
             print('Usage: jarvis knowledge harvest <name|github-url> [--max N]')
             return 2
         import json as _json
+
         from .app import build
         from .security.resources import harvest_resource
         cfg = _cfg(args)

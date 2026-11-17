@@ -14,10 +14,10 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Callable
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable
 from urllib.parse import parse_qs, urlparse
 
 from ..logs import log
@@ -242,7 +242,7 @@ class HudServer:
         except (TypeError, ValueError):
             return
         if kind in ("user", "assistant", "tool_start", "tool_end", "memory", "reminder"):
-            self.history = (self.history + [payload])[-60:]
+            self.history = ([*self.history, payload])[-60:]
         with self.lock:
             for q in list(self.clients):
                 try:

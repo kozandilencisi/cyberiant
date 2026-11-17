@@ -29,8 +29,8 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .knowledge import Doc, KnowledgeBase
 from .learn import _domain_of

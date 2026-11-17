@@ -296,7 +296,7 @@ def precheck(cfg, llm=None) -> dict:
     missing = [m for m, ok in deps.items() if not ok]
     blockers = []
     if missing:
-        blockers.append(f"install training deps: pip install \"unsloth[cu121]\" trl datasets")
+        blockers.append("install training deps: pip install \"unsloth[cu121]\" trl datasets")
     if cuda is False:
         blockers.append("no CUDA GPU visible to PyTorch")
     if not feasible:

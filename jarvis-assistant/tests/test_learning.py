@@ -92,8 +92,8 @@ def test_run_training_full_pipeline_statuses(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
     monkeypatch.setattr(L, "generate_dataset", lambda c, **k: {"examples": 200})
     monkeypatch.setattr(L, "hardware_snapshot", lambda: {"vram_total_mb": 16000})
-    import jarvis.security.training.train_lora as tl
     import jarvis.security.training.integrate as integ
+    import jarvis.security.training.train_lora as tl
 
     # deps/GPU missing -> training_not_run (never faked as success)
     monkeypatch.setattr(tl, "main", lambda argv: 2)

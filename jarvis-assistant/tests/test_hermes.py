@@ -237,7 +237,7 @@ def test_hermes_tools_registered_with_expected_risk(tmp_path):
 
 # --------------------------------------------------------------- power modes
 def test_power_modes(tmp_path):
-    from jarvis.config import POWER_MODES, apply_power_mode, current_power_mode, _set_toml_scalar
+    from jarvis.config import POWER_MODES, _set_toml_scalar, apply_power_mode, current_power_mode
     cfg = Config({}, home=tmp_path)
     cfg.path = tmp_path / "config.toml"
     assert current_power_mode(cfg) == "careful"          # default auto_approve="low"
@@ -279,7 +279,7 @@ def test_set_toml_scalar_escapes_and_rejects_unsafe_values():
 def test_balanced_mode_still_asks_for_high_risk(tmp_path):
     """Balanced auto-approves MEDIUM but HIGH-risk tools must still require approval."""
     from jarvis.permissions import PermissionPolicy
-    from jarvis.tools.registry import load_builtin_tools, REGISTRY
+    from jarvis.tools.registry import REGISTRY, load_builtin_tools
     load_builtin_tools()
     pol = PermissionPolicy(auto_approve="medium")
     high = REGISTRY.get("run_command")      # HIGH risk

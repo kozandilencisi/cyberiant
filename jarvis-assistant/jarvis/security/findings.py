@@ -13,9 +13,10 @@ import json
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 class Severity(enum.IntEnum):
@@ -26,7 +27,7 @@ class Severity(enum.IntEnum):
     CRITICAL = 4
 
     @classmethod
-    def parse(cls, value: Any) -> "Severity":
+    def parse(cls, value: Any) -> Severity:
         if isinstance(value, Severity):
             return value
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -39,7 +40,7 @@ class Severity(enum.IntEnum):
         return table.get(s, cls.INFO)
 
     @classmethod
-    def from_cvss(cls, score: float) -> "Severity":
+    def from_cvss(cls, score: float) -> Severity:
         if score >= 9.0:
             return cls.CRITICAL
         if score >= 7.0:
@@ -118,7 +119,7 @@ class Finding:
         return d
 
     @classmethod
-    def from_row(cls, row: sqlite3.Row | dict) -> "Finding":
+    def from_row(cls, row: sqlite3.Row | dict) -> Finding:
         d = dict(row)
         d.pop("fingerprint", None)
         d["severity"] = Severity(int(d["severity"]))

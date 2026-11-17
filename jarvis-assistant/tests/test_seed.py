@@ -3,8 +3,8 @@ and the curated-only `verified` override. Offline: no Ollama, no embeddings — 
 and text storage are exercised directly."""
 import pathlib
 
-from jarvis.security.knowledge import Doc, KnowledgeBase
 from jarvis.security import seed
+from jarvis.security.knowledge import Doc, KnowledgeBase
 from jarvis.security.training import dataset
 
 INSTALL = pathlib.Path(__file__).resolve().parents[1]   # jarvis-assistant

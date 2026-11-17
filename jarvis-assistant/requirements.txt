@@ -1,16 +1,15 @@
-# Core (the agent itself is pure Python stdlib + psutil)
+# Core runtime for the browser app. The agent itself is pure Python stdlib + these:
 psutil>=5.9
-# Documents: create/read Word files, read PDFs
+# Document tools: create/read Word files, read PDFs
 python-docx>=1.1
 pypdf>=6.0
-# Voice pipeline
-numpy>=1.26
-sounddevice>=0.4.7
-onnxruntime>=1.18
-faster-whisper>=1.1
-kokoro-onnx>=0.4
-# Optional, for Whisper on an NVIDIA GPU (install.ps1 -GpuStt adds them):
-#   nvidia-cublas-cu12
-#   nvidia-cudnn-cu12==9.*
-# Optional faster/lighter TTS engine:
-#   piper-tts
+
+# ---------------------------------------------------------------------------
+# Optional extras — install only what you need (the browser app needs none of them):
+#   PDF security reports:            pip install "fpdf2>=2.7"            (or: pip install -e ".[security]")
+#   Voice terminal (mic / STT / TTS):pip install -e ".[voice]"          (numpy, sounddevice, onnxruntime, faster-whisper, kokoro-onnx)
+#   Local model fine-tuning (GPU):   pip install -e ".[training]"       (unsloth, trl, datasets, transformers)
+#   Dev (lint + tests):              pip install -e ".[dev]"            (ruff, pytest, fpdf2)
+# External scanners (nmap, semgrep, trivy, gitleaks, nuclei, ...) are separate programs,
+# auto-detected when installed; they are not Python packages.
+# ---------------------------------------------------------------------------

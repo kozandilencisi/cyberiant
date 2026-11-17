@@ -19,7 +19,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from ..ui.remote import write_secret   # owner-only, atomic writer
+from ..ui.remote import write_secret  # owner-only, atomic writer
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 # Public hosts whose owners have NOT authorized blanket scanning: never allow as scope.

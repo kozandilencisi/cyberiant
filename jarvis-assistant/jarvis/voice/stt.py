@@ -27,7 +27,7 @@ def _add_cuda_dll_dirs() -> None:
     does not find on its own."""
     if sys.platform != "win32":
         return
-    roots = list(site.getsitepackages()) + [site.getusersitepackages()]
+    roots = [*list(site.getsitepackages()), site.getusersitepackages()]
     for root in roots:
         for sub in ("nvidia/cublas/bin", "nvidia/cudnn/bin", "nvidia/cuda_runtime/bin"):
             p = Path(root) / sub
@@ -43,7 +43,7 @@ def _cuda_libs_present() -> bool:
     """True if the CUDA 12 cuBLAS and cuDNN 9 DLLs that CTranslate2 needs can be found."""
     needed = {"cublas64_12.dll", "cudnn_ops64_9.dll"}
     dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    for root in list(site.getsitepackages()) + [site.getusersitepackages()]:
+    for root in [*list(site.getsitepackages()), site.getusersitepackages()]:
         dirs += [Path(root) / "nvidia" / "cublas" / "bin", Path(root) / "nvidia" / "cudnn" / "bin"]
     found = set()
     for d in dirs:

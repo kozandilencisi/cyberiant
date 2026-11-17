@@ -8,7 +8,6 @@ import time
 
 import numpy as np
 import pytest
-
 from conftest import MODELS
 
 pytestmark = pytest.mark.voice

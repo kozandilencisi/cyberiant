@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import re
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 from .events import EventBus
 from .permissions import ApprovalRequest

@@ -6,8 +6,9 @@ import queue
 import re
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from .config import Config
 from .events import EventBus
@@ -101,7 +102,7 @@ class Agent:
         self._turn_lock = threading.Lock()
         self.cancel = threading.Event()
         self.busy = threading.Event()
-        self._jobs: "queue.Queue[Callable[[], None]]" = queue.Queue()
+        self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
         self._worker = threading.Thread(target=self._background, name="jarvis-bg", daemon=True)
         self._worker.start()
         if memory is not None:

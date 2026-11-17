@@ -14,9 +14,10 @@ import json
 import sys
 import types
 import typing
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Literal, get_args, get_origin
+from typing import Any, Literal, get_args, get_origin
 
 
 class Risk(enum.IntEnum):
@@ -26,7 +27,7 @@ class Risk(enum.IntEnum):
     HIGH = 3      # can do real damage (shell, delete, delegate to other agents, power off)
 
     @classmethod
-    def parse(cls, value: str | int | "Risk") -> "Risk":
+    def parse(cls, value: str | int | Risk) -> Risk:
         if isinstance(value, Risk):
             return value
         if isinstance(value, int):
@@ -117,7 +118,7 @@ def _json_type(annotation: Any) -> dict:
         values = list(get_args(annotation))
         kind = "integer" if all(isinstance(v, int) for v in values) else "string"
         return {"type": kind, "enum": values}
-    if origin in (list, typing.List):
+    if origin in (list, list):
         item = get_args(annotation)
         return {"type": "array", "items": _json_type(item[0]) if item else {"type": "string"}}
     if annotation is bool:
@@ -126,7 +127,7 @@ def _json_type(annotation: Any) -> dict:
         return {"type": "integer"}
     if annotation is float:
         return {"type": "number"}
-    if annotation in (dict, typing.Dict):
+    if annotation in (dict, dict):
         return {"type": "object"}
     return {"type": "string"}
 

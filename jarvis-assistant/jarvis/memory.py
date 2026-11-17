@@ -101,7 +101,7 @@ class Fact:
 
 
 class Memory:
-    def __init__(self, db_path: Path | str, llm: "Ollama | None" = None,
+    def __init__(self, db_path: Path | str, llm: Ollama | None = None,
                  embed_model: str = "", embed_on_cpu: bool = True):
         self.db_path = str(db_path)
         if self.db_path != ":memory:":

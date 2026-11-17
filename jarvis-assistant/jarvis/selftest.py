@@ -175,6 +175,7 @@ def t_stt(cfg: Config):
 @check("wake word on synthesized 'Hey Jarvis'")
 def t_wake(cfg: Config):
     import numpy as np
+
     from .voice.audio import resample
     from .voice.tts import make_engine
     from .voice.wakeword import WakeWord
@@ -191,6 +192,7 @@ def t_wake(cfg: Config):
 @check("microphone level (3 s, speak now)")
 def t_mic(cfg: Config):
     import numpy as np
+
     from .voice.audio import MicStream
     mic = MicStream(cfg.get("voice.input_device"))
     mic.start()
@@ -209,6 +211,7 @@ def t_mic(cfg: Config):
 @check("documents (Word create/read, PDF)")
 def t_documents(cfg: Config):
     import docx
+
     from .tools.files import extract_text
     path = Path(tempfile.gettempdir()) / "jarvis-selftest.docx"
     d = docx.Document()
@@ -239,6 +242,7 @@ def t_files(cfg: Config):
 def t_interface(cfg: Config):
     import threading
     import urllib.request
+
     from .approvals import ApprovalBroker
     from .events import EventBus
     from .tools.registry import REGISTRY, load_builtin_tools

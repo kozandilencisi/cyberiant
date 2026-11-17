@@ -22,7 +22,7 @@ security = ["fpdf2>=2.7"]
 # Model fine-tuning (LoRA/QLoRA) runs on a CUDA GPU or a cloud GPU, never inside JARVIS.
 # Install these only on the GPU/training box: pip install jarvis-assistant[training]
 training = ["unsloth", "trl>=0.9", "datasets>=2.19", "transformers>=4.44"]
-dev = ["pytest>=8", "fpdf2>=2.7"]
+dev = ["pytest>=8", "fpdf2>=2.7", "ruff>=0.6"]
 
 [project.scripts]
 jarvis = "jarvis.__main__:main"
@@ -31,7 +31,31 @@ jarvis = "jarvis.__main__:main"
 include = ["jarvis*"]
 
 [tool.setuptools.package-data]
-jarvis = ["ui/hud.html", "ui/lite.html", "ui/static/*.js", "security/data/knowledge/*.md"]
+jarvis = ["ui/lite.html", "ui/static/*.js", "security/data/knowledge/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+# Catch real bugs and keep imports/syntax modern. The codebase deliberately uses broad
+# best-effort try/except for resilience, so those linters (BLE, S110/S112, SIM105) stay off.
+select = ["E", "F", "W", "I", "UP", "B", "C4", "RUF"]
+ignore = [
+    "E501",     # long lines: many are intentional prompt/URL strings
+    "E702",     # semicolon statements: intentional compact style in CLI handlers
+    "E731",     # lambda assignment: intentional compact style
+    "B008",     # function call in default arg: used intentionally (Progress=lambda, etc.)
+    "B023",     # loop-var in closure: closures capture via a default arg where it matters
+    "B904",     # raise-without-from: ToolError(str(exc)) deliberately hides internals from the model
+    "RUF001", "RUF002", "RUF003",  # unicode glyphs (— · → ✓) are intentional in output/comments
+    "RUF005",   # collection concat style
+    "RUF012",   # mutable class defaults: dataclasses/registries handle this
+    "RUF059",   # unused unpacked variable: readability (e.g. rc, out, err = ...)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "F401", "F811", "F841", "B017"]   # test fixtures/imports are looser on purpose

@@ -14,9 +14,9 @@ from jarvis.config import Config
 from jarvis.events import EventBus
 from jarvis.memory import Memory
 from jarvis.permissions import AuditLog, DenyAllApprover, PathGuard, PermissionPolicy
+from jarvis.tools import web
 from jarvis.tools.context import ToolContext, ToolError, ToolExecutor
 from jarvis.tools.registry import REGISTRY, Registry, load_builtin_tools
-from jarvis.tools import web
 
 load_builtin_tools()
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,10 +131,10 @@ def test_mcp_client_attaches_external_server(tmp_path):
     from jarvis.mcp import attach_mcp_servers
     server = tmp_path / "srv.py"
     server.write_text(
-        "import sys; sys.path.insert(0, %r)\n"
+        f"import sys; sys.path.insert(0, {str(ROOT)!r})\n"
         "from tests.test_integration import _FakeJarvis\n"
         "from jarvis.mcp import serve\nfrom pathlib import Path\nimport tempfile\n"
-        "serve(_FakeJarvis(Path(tempfile.mkdtemp())))\n" % str(ROOT))
+        "serve(_FakeJarvis(Path(tempfile.mkdtemp())))\n")
     cfg = Config({"mcp_servers": [{"name": "loop", "command": [sys.executable, str(server)],
                                    "risk": "safe"}]}, home=tmp_path / ".jarvis")
     reg = Registry()
