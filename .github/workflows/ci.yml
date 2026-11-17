@@ -1,17 +1,17 @@
 name: CI
 
-# Lint + offline tests + a CLI/server smoke check for the jarvis-assistant app.
-# Scoped to changes under jarvis-assistant/ so unrelated repo edits don't trigger it.
+# Lint + offline tests + a CLI/server smoke check for the Cyberiant app.
+# Scoped to changes under Cyberiant/ so unrelated repo edits don't trigger it.
 on:
   push:
-    paths: ["jarvis-assistant/**", ".github/workflows/ci.yml"]
+    paths: ["Cyberiant/**", ".github/workflows/ci.yml"]
   pull_request:
-    paths: ["jarvis-assistant/**", ".github/workflows/ci.yml"]
+    paths: ["Cyberiant/**", ".github/workflows/ci.yml"]
   workflow_dispatch: {}
 
 defaults:
   run:
-    working-directory: jarvis-assistant
+    working-directory: Cyberiant
 
 jobs:
   lint-and-test:
@@ -21,7 +21,7 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     env:
-      JARVIS_HOME: ${{ runner.temp }}/jarvis-home
+      CYBERIANT_HOME: ${{ runner.temp }}/cyberiant-home
     steps:
       - uses: actions/checkout@v4
 
@@ -38,7 +38,7 @@ jobs:
           pip install ruff pytest fpdf2
 
       - name: Lint (ruff)
-        run: ruff check jarvis tests
+        run: ruff check cyberiant tests
 
       - name: Tests (offline suite)
         # The voice/remote/process-kill/headless-browser suites need hardware/sockets a CI
@@ -53,7 +53,7 @@ jobs:
 
       - name: Smoke (CLI boots without Ollama)
         run: |
-          python -m jarvis hermes list
-          python -m jarvis knowledge stats
-          python -m jarvis health --json
-          python -m jarvis learn status
+          python -m cyberiant hermes list
+          python -m cyberiant knowledge stats
+          python -m cyberiant health --json
+          python -m cyberiant learn status
