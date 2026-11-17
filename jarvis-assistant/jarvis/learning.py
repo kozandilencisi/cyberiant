@@ -66,6 +66,14 @@ def _params_b(base: str) -> float:
     return float(m.group(1)) if m else 1.5
 
 
+def _disk_free_gb() -> float:
+    try:
+        import psutil
+        return psutil.disk_usage(str(Path.home())).free / 1e9
+    except Exception:
+        return 99.0          # can't tell → don't block the cycle
+
+
 def training_feasible(vram_total_mb: int | None, params_b: float = 1.5) -> tuple[bool, str]:
     """Whether a local QLoRA fine-tune of a ~params_b base is realistic on this GPU. Honest:
     a 1.5B QLoRA can be *attempted* on a 6 GB card but is tight and may still OOM; a 4B cannot."""
@@ -439,8 +447,7 @@ class LearningDaemon:
             if time.time() < self._next_due:
                 return "waiting"
             self._next_due = time.time() + self._interval_seconds()
-            hw = hardware_snapshot()
-            if (hw.get("disk_free_gb") or 99) < MIN_DISK_GB:
+            if _disk_free_gb() < MIN_DISK_GB:          # cheap check; avoids spawning nvidia-smi every tick
                 self._note_error("disk nearly full; skipping cycle")
                 return "no-disk"
             if not self._ollama_ok():

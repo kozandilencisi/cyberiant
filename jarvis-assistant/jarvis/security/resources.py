@@ -131,7 +131,8 @@ def _git_clone_pairs(url: str, progress: Progress, limit: int = _MAX_FILES) -> l
         proc = subprocess.run(
             [git, "clone", "--depth", "1", "--single-branch", "-c", "core.hooksPath=",
              "--", url, str(dest)],   # -- so a URL can never be read as a git option
-            capture_output=True, text=True, timeout=_CLONE_TIMEOUT, env=env)
+            capture_output=True, text=True, timeout=_CLONE_TIMEOUT, env=env,
+            creationflags=(0x08000000 if os.name == "nt" else 0))   # CREATE_NO_WINDOW
         if proc.returncode != 0:
             return None
         return _read_text_tree(dest, limit)

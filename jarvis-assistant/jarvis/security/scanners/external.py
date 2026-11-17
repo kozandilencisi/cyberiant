@@ -13,10 +13,13 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from ..findings import Finding, Severity
 from .secrets import _RULES, _mask
+
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0   # CREATE_NO_WINDOW: no console flash
 
 
 def _redact(text: str) -> str:
@@ -39,7 +42,8 @@ def available() -> dict[str, bool]:
 
 
 def _run(cmd: list[str], cwd: str | None = None, timeout: float = 600) -> tuple[int, str, str]:
-    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                          creationflags=_NO_WINDOW)
     return proc.returncode, proc.stdout, proc.stderr
 
 

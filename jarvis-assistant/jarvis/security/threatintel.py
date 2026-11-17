@@ -173,6 +173,8 @@ class ThreatIntel:
         self._lock = threading.Lock()
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")      # background service + CLI share this DB
+        self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 

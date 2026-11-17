@@ -11,10 +11,13 @@ These call the local `ollama` CLI; nothing here downloads or runs model code fro
 from __future__ import annotations
 
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 from ... import platform as plat
+
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0   # CREATE_NO_WINDOW: no console flash
 
 
 def _ollama() -> str:
@@ -25,7 +28,8 @@ def _ollama() -> str:
 
 
 def _run(args: list[str], timeout: float = 300) -> subprocess.CompletedProcess:
-    return subprocess.run([_ollama(), *args], capture_output=True, text=True, timeout=timeout)
+    return subprocess.run([_ollama(), *args], capture_output=True, text=True, timeout=timeout,
+                          creationflags=_NO_WINDOW)
 
 
 def model_exists(name: str) -> bool:

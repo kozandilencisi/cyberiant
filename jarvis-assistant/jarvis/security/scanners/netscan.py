@@ -15,11 +15,13 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 
 from ..findings import Finding, Severity
 
 TOOLS = ("nmap", "nuclei", "nikto", "zap-baseline.py")
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0   # CREATE_NO_WINDOW: no console flash
 
 
 def available() -> dict[str, bool]:
@@ -27,7 +29,8 @@ def available() -> dict[str, bool]:
 
 
 def _run(cmd: list[str], timeout: float = 1800) -> tuple[int, str, str]:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          creationflags=_NO_WINDOW)
     return proc.returncode, proc.stdout, proc.stderr
 
 

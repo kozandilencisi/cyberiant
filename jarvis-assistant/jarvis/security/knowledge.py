@@ -143,7 +143,11 @@ class KnowledgeBase:
         self._lock = threading.Lock()
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA busy_timeout=5000")   # tolerate a concurrent writer (research loop)
+        # WAL lets the background learning service and interactive commands use the DB at the
+        # same time (readers never block the writer), and a long busy-timeout waits out the
+        # brief overlap between two writers instead of failing with "database is locked".
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 
