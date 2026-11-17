@@ -3,6 +3,7 @@ status snapshot, pause/resume, the single-instance daemon lock, and the training
 offline — no GPU, no Ollama, no network."""
 import pathlib
 import tempfile
+import time
 
 import jarvis.learning as L
 from jarvis.config import Config
@@ -104,6 +105,66 @@ def test_run_training_full_pipeline_statuses(tmp_path, monkeypatch):
     r = L.run_training(cfg, _FakeLLM(), log=lambda *_: None)
     assert r["status"] == "deployed_adopted"
     assert r["deploy"]["ollama_model"] == L.CANDIDATE_MODEL and r["deploy"]["adopted"] is True
+
+
+def test_precheck_shape_and_blockers(tmp_path):
+    cfg = _cfg(tmp_path)
+    pc = L.precheck(cfg, _FakeLLM() if False else None)   # real precheck (Ollama down here)
+    for k in ("base", "deps", "cuda", "vram_total_mb", "vram_needed_mb",
+              "verified_examples", "verdict", "blockers", "note"):
+        assert k in pc
+    # on a box with no training deps / no GPU / no data, it must say what to do, not "ready"
+    assert pc["verdict"] != "ready"
+    assert any("verified" in b or "deps" in b or "GPU" in b for b in pc["blockers"])
+
+
+def test_daemon_tick_statuses(tmp_path, monkeypatch):
+    cfg = Config({"research": {"enabled": True}}, home=tmp_path)
+    cfg.path = tmp_path / "config.toml"
+    d = L.LearningDaemon(cfg, llm=_FakeLLM())
+    monkeypatch.setattr(d, "_ollama_ok", lambda: True)
+    cycles = {"n": 0}
+    def ok_cycle():
+        cycles["n"] += 1
+        return {"new_intel_items": 1, "knowledge_chunks": 2}
+    monkeypatch.setattr(d, "_cycle", ok_cycle)
+
+    d._next_due = 0                                   # due now
+    assert d._tick_once() == "cycled" and cycles["n"] == 1
+    d._next_due = time.time() + 9999                  # not due
+    assert d._tick_once() == "waiting"
+    # paused -> never cycles
+    L.set_paused(cfg, True); d._next_due = 0
+    assert d._tick_once() == "paused" and cycles["n"] == 1
+    L.set_paused(cfg, False)
+    # a crashing cycle is caught, service keeps going (status 'error', not an exception)
+    monkeypatch.setattr(d, "_cycle", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    d._next_due = 0
+    assert d._tick_once() == "error"
+    assert d.errors and "boom" in d.errors[-1]
+    # Ollama down -> backs off, does not cycle
+    monkeypatch.setattr(d, "_ollama_ok", lambda: False)
+    d._next_due = 0
+    assert d._tick_once() == "no-ollama"
+
+
+def test_daemon_runs_continuously_in_a_thread(tmp_path, monkeypatch):
+    cfg = Config({"research": {"enabled": True}}, home=tmp_path)
+    cfg.path = tmp_path / "config.toml"
+    d = L.LearningDaemon(cfg, llm=_FakeLLM())
+    d.tick_seconds = 0.02
+    monkeypatch.setattr(d, "_interval_seconds", lambda: 0.05)
+    monkeypatch.setattr(d, "_ollama_ok", lambda: True)
+    monkeypatch.setattr(d, "_cycle", lambda: {"new_intel_items": 1, "knowledge_chunks": 1})
+    import threading
+    t = threading.Thread(target=d.run, daemon=True)
+    t.start()
+    time.sleep(0.6)
+    d.stop(); t.join(timeout=5)
+    assert not t.is_alive()
+    assert d.cycles >= 2                               # it kept cycling on its own
+    status = L.read_status(cfg)
+    assert status.get("heartbeat") and status.get("cycles_run", 0) >= 2
 
 
 def test_daemon_is_single_instance(tmp_path):

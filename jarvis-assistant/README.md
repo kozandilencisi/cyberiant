@@ -85,7 +85,8 @@ Two optional one-time choices:
 | Security knowledge base (RAG) | `.\jarvis.cmd knowledge seed \| stats \| resources \| pull <name>`; ask: "ask security how do I prevent SSRF?" |
 | Threat intel + learning | ask: "learn now", "what's trending in ransomware", "learn from the hackerone reports" |
 | Continuous research (in-app) | `.\jarvis.cmd research on` (`off`, `status`, `now`); or `/research on` in the terminal |
-| 24/7 self-education service (headless, auto-start) | `.\jarvis.cmd learn install` then `learn start`; `learn status \| today \| news \| cves \| training \| train \| pause \| resume` |
+| 24/7 self-education service (headless, auto-start) | `.\jarvis.cmd learn install` then `learn start`; `learn status \| today \| news \| cves \| training \| pause \| resume` |
+| Local fine-tune on your GPU (1.5B, no cloud) | `.\jarvis.cmd learn train --dry-run` (pre-flight), then `learn train` |
 | How much runs without asking | `.\jarvis.cmd power show \| safe \| careful \| balanced` |
 | Use it from your phone (Tailscale, private) | `.\jarvis.cmd remote on` (`off`, `status`, `rotate`) |
 | Use it at your own domain (Cloudflare) | `.\jarvis.cmd public setup` (`status`, `off`) |

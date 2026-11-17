@@ -17,8 +17,14 @@ for when you want the base model itself to "know" your verified material.
 
 ```
 pip install "unsloth[cu121]" trl datasets      # once, on the Windows PC with the GPU
-jarvis learn train
+jarvis learn train --dry-run                    # pre-flight: deps, CUDA, VRAM, dataset — no run
+jarvis learn train                              # the real thing
 ```
+
+`--dry-run` checks everything and tells you the verdict (`ready` / `needs setup` / `not on
+this GPU`) **before** you commit to a long run — which deps are missing, whether a CUDA GPU
+is visible, how much VRAM you have vs. the ~4800 MB a 1.5B QLoRA needs, and how many verified
+examples exist. It never starts training.
 
 `jarvis learn train` does the whole thing locally and **honestly**: it builds the verified
 dataset, **unloads the chat model to free VRAM**, QLoRA-fine-tunes a small **1.5B** base

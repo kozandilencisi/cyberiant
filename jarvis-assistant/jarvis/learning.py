@@ -206,6 +206,80 @@ def generate_dataset(cfg, *, verified_only: bool = True) -> dict:
     return manifest
 
 
+def verified_chunk_count(cfg) -> int:
+    """How many verified knowledge chunks exist (a side-effect-free size estimate)."""
+    try:
+        kb = _kb(cfg)
+        with kb._lock:
+            return kb.conn.execute("SELECT COUNT(*) FROM knowledge WHERE trust >= 2 AND verified = 1").fetchone()[0]
+    except Exception:
+        return 0
+
+
+def precheck(cfg, llm=None) -> dict:
+    """Pre-flight for a local fine-tune: dependencies, CUDA, VRAM headroom, dataset size and
+    Ollama — WITHOUT starting a long run. Tells you whether `jarvis learn train` is likely to
+    fit before you commit to it."""
+    base = str(cfg.get("learning.train_base", "")).strip() or DEFAULT_TRAIN_BASE
+    hw = hardware_snapshot()
+    params_b = _params_b(base)
+    feasible, why = training_feasible(hw.get("vram_total_mb"), params_b)
+
+    deps = {}
+    for mod in ("torch", "unsloth", "trl", "datasets", "transformers"):
+        try:
+            __import__(mod)
+            deps[mod] = True
+        except Exception:
+            deps[mod] = False
+    cuda = None
+    if deps.get("torch"):
+        try:
+            import torch
+            cuda = bool(torch.cuda.is_available())
+        except Exception:
+            cuda = False
+
+    total = hw.get("vram_total_mb")
+    used = hw.get("vram_used_mb")
+    free_now = (total - used) if (total is not None and used is not None) else None
+    need_mb = int(params_b * 1200 + 3000)
+
+    verified = verified_chunk_count(cfg)
+    if llm is None:
+        from .llm import Ollama
+        llm = Ollama(cfg.get("llm.host"))
+    try:
+        llm.version()
+        ollama_ok = True
+    except Exception:
+        ollama_ok = False
+
+    missing = [m for m, ok in deps.items() if not ok]
+    blockers = []
+    if missing:
+        blockers.append(f"install training deps: pip install \"unsloth[cu121]\" trl datasets")
+    if cuda is False:
+        blockers.append("no CUDA GPU visible to PyTorch")
+    if not feasible:
+        blockers.append(why)
+    if verified < 20:
+        blockers.append(f"only {verified} verified examples (need ~20+); run 'jarvis learn start' a while")
+    likely_fits = feasible and not missing and cuda is not False
+    return {
+        "base": base, "params_b": params_b, "hardware": hw, "deps": deps, "cuda": cuda,
+        "vram_total_mb": total, "vram_used_mb": used, "vram_free_now_mb": free_now,
+        "vram_needed_mb": need_mb, "verified_examples": verified, "ollama": ollama_ok,
+        "feasible": feasible, "feasible_note": why, "blockers": blockers,
+        "verdict": ("ready" if (likely_fits and verified >= 20 and not missing)
+                    else "needs setup" if missing or verified < 20
+                    else "not on this GPU"),
+        "note": ("JARVIS unloads the chat model before training, so plan on nearly all of your "
+                 f"{total or '?'} MB being free — close other GPU apps too. A ~{params_b:g}B QLoRA "
+                 f"needs ~{need_mb} MB; on a 6 GB card it is tight and may OOM (it fails cleanly)."),
+    }
+
+
 def run_training(cfg, llm, log=print) -> dict:
     """Fully-local fine-tuning: build dataset → free VRAM → QLoRA a ~1.5B base → export GGUF →
     import into Ollama → evaluate vs the current model → adopt only if it improves.
@@ -290,6 +364,10 @@ class LearningDaemon:
         self.errors: list[str] = []
         self._next_due = 0.0
         self._last_dataset_day = ""
+        self.tick_seconds = 20          # how often the loop wakes to heartbeat / check if a cycle is due
+
+    def _interval_seconds(self) -> int:
+        return max(60, int(self.cfg.get("learning.cycle_minutes", 60)) * 60)
 
     def _ollama_ok(self) -> bool:
         try:
@@ -349,41 +427,49 @@ class LearningDaemon:
         except Exception:
             pass
 
+    def _tick_once(self) -> str:
+        """One loop iteration — exactly what happens every ``tick_seconds``, for however many
+        hours the service runs. Returns a short status; never raises (the 24/7 loop relies on
+        that). Statuses: paused | waiting | no-disk | no-ollama | cycled | error."""
+        try:
+            self._reload_cfg()
+            self._write(None)                      # heartbeat every tick, so status stays live
+            if is_paused(self.cfg) or not self.cfg.get("research.enabled", False):
+                return "paused"
+            if time.time() < self._next_due:
+                return "waiting"
+            self._next_due = time.time() + self._interval_seconds()
+            hw = hardware_snapshot()
+            if (hw.get("disk_free_gb") or 99) < MIN_DISK_GB:
+                self._note_error("disk nearly full; skipping cycle")
+                return "no-disk"
+            if not self._ollama_ok():
+                self._note_error("Ollama not reachable; will retry")
+                self._next_due = time.time() + 300  # back off, retry sooner than a full interval
+                return "no-ollama"
+            last = self._cycle()
+            self.cycles += 1
+            self._maybe_daily_dataset(last)
+            self._write(last)
+            log.info("learning cycle %s: %s new items, %s CVEs", self.cycles,
+                     last.get("new_intel_items"), last.get("cves_indexed"))
+            return "cycled"
+        except Exception as exc:                    # one bad tick must never stop the service
+            self._note_error(f"tick failed: {exc}")
+            return "error"
+
     def run(self) -> int:
         from .instance import InstanceLock
         lock = InstanceLock(self.cfg.home / LOCK_FILE)
         if not lock.acquire():
             log.info("learning service already running; this copy exits")
             return 0
-        interval = max(60, int(self.cfg.get("learning.cycle_minutes", 60)) * 60)
-        self._next_due = time.time() + 20          # first cycle shortly after boot
+        self._next_due = time.time() + min(20, self.tick_seconds)   # first cycle shortly after boot
         self._write(None)
-        log.info("learning service started (every %s min)", interval // 60)
+        log.info("learning service started (cycle every %s min)", self._interval_seconds() // 60)
         try:
-            while not self._stop.wait(20):
-                self._reload_cfg()
-                self._write(None)                  # heartbeat
-                if is_paused(self.cfg) or not self.cfg.get("research.enabled", False):
-                    continue
-                if time.time() < self._next_due:
-                    continue
-                self._next_due = time.time() + interval
-                hw = hardware_snapshot()
-                if (hw.get("disk_free_gb") or 99) < MIN_DISK_GB:
-                    self._note_error("disk nearly full; skipping cycle"); continue
-                if not self._ollama_ok():
-                    self._note_error("Ollama not reachable; will retry next cycle")
-                    self._next_due = time.time() + 300     # retry sooner
-                    continue
-                try:
-                    last = self._cycle()
-                    self.cycles += 1
-                    self._maybe_daily_dataset(last)
-                    self._write(last)
-                    log.info("learning cycle %s: %s new items, %s CVEs", self.cycles,
-                             last.get("new_intel_items"), last.get("cves_indexed"))
-                except Exception as exc:
-                    self._note_error(f"cycle failed: {exc}")
+            while not self._stop.wait(self.tick_seconds):
+                self._tick_once()
         finally:
             lock.release()
         return 0

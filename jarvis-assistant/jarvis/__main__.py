@@ -122,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     ln.add_argument("action", nargs="?", default="status", choices=[
         "status", "today", "news", "cves", "training", "agents", "pause", "resume",
         "run", "install", "uninstall", "start", "stop", "train"])
+    ln.add_argument("--dry-run", action="store_true",
+                    help="with 'train': check deps/VRAM/dataset and report, without running")
     hm = sub.add_parser("hermes", help="the HERMES cybersecurity specialist-agent team")
     hm.add_argument("action", nargs="?", choices=["list", "ask"], default="list")
     hm.add_argument("agent", nargs="?", help="agent key for `ask` (see `jarvis hermes list`)")
@@ -208,6 +210,25 @@ def main(argv: list[str] | None = None) -> int:
             from .config import persist_setting
             learning.set_paused(cfg, False); persist_setting(cfg, "research.enabled", True)
             print("Learning resumed."); return 0
+        if a == "train" and getattr(args, "dry_run", False):
+            from .llm import Ollama
+            pc = learning.precheck(cfg, Ollama(cfg.get("llm.host")))
+            print(f"Fine-tune pre-flight — verdict: {pc['verdict'].upper()}")
+            print(f"  base          : {pc['base']} (~{pc['params_b']:g}B)")
+            deps = pc["deps"]
+            print(f"  training deps : " + ", ".join(f"{m} {'ok' if ok else 'MISSING'}" for m, ok in deps.items()))
+            print(f"  CUDA GPU      : {'yes' if pc['cuda'] else ('no' if pc['cuda'] is False else 'unknown (torch not installed)')}")
+            print(f"  VRAM          : total {pc['vram_total_mb'] or '?'}MB, free now {pc['vram_free_now_mb'] if pc['vram_free_now_mb'] is not None else '?'}MB, "
+                  f"needs ~{pc['vram_needed_mb']}MB")
+            print(f"  verified data : {pc['verified_examples']} examples   Ollama: {'up' if pc['ollama'] else 'down'}")
+            print(f"  {pc['note']}")
+            if pc["blockers"]:
+                print("  to do first:")
+                for b in pc["blockers"]:
+                    print(f"    - {b}")
+            else:
+                print("  looks ready — run:  jarvis learn train")
+            return 0
         if a == "train":
             from .llm import Ollama
             print("Local fine-tune: dataset -> hardware check -> QLoRA -> GGUF -> import -> evaluate.")
