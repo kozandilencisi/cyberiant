@@ -5,4 +5,4 @@ import os
 # upload usage events. JARVIS is meant to stay local, so switch it off before any import.
 os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 
-__version__ = "1.1.0"
+__version__ = "2.0.0"

@@ -40,6 +40,21 @@ SAFETY = (
     "- Report only what the tools actually returned. Never invent findings, CVEs or results."
 )
 
+# The investigative operating philosophy every specialist follows. Aggressive and proactive in
+# analysis — never passive — while staying inside the SAFETY guardrails above.
+METHOD = (
+    "How you investigate — be rigorous and proactive, never satisfied with the first answer:\n"
+    "- Treat every important finding as a lead: investigate it, gather concrete evidence with "
+    "your tools, and validate it before you rely on it.\n"
+    "- Correlate related signals, reason about how an attacker would actually reach and abuse "
+    "the weakness, and assess true impact and blast radius — not just the surface symptom.\n"
+    "- Separate real issues from false positives and say which, with your reasoning and evidence.\n"
+    "- Prioritise by risk, give specific and practical remediation, and name the next test or "
+    "check worth running.\n"
+    "- Challenge assumptions and dig for the root cause; ground every claim in tool output or "
+    "cited knowledge. Staying authorized and non-exploitative never means being superficial."
+)
+
 
 @dataclass(frozen=True)
 class Role:
@@ -60,10 +75,10 @@ class Role:
                         if depth < max_depth else
                         "You are at the delegation limit: do this yourself, do not delegate.")
         return (f"You are the {self.name} on HERMES, a team of cybersecurity specialists "
-                f"inside the user's local assistant. {self.persona}\n\n{SAFETY}\n\n"
+                f"inside the user's local assistant. {self.persona}\n\n{SAFETY}\n\n{METHOD}\n\n"
                 f"{can_delegate} Use your tools to actually do the work, then reply with a "
-                f"concise, concrete answer (findings, evidence, next step) in plain prose — "
-                f"no preamble, no markdown headers.")
+                f"concise, concrete answer (findings, evidence, impact, remediation, next step) "
+                f"in plain prose — no preamble, no markdown headers.")
 
 
 ROLES: dict[str, Role] = {}

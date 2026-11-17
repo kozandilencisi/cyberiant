@@ -62,6 +62,20 @@ memory, ~800 MB of voice models), pulls `qwen3.5:4b` (3.3 GB) and `nomic-embed-t
 (0.3 GB) through Ollama, registers the headless learning service, and optionally adds a Desktop
 shortcut. It **does not touch** Ollama, Hermes or OpenCode configuration.
 
+### Or build/install the packaged Windows app
+
+Prefer a double-click app over a source checkout? Build the executable + installer in one command
+(see [docs/INSTALLATION.md](docs/INSTALLATION.md)):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\packaging\build.ps1
+```
+
+This produces `dist\JARVIS_CYBERSECURITY\JARVIS.exe` and (with Inno Setup installed)
+`installer\Output\JARVIS_Setup.exe` — a per-user installer with Desktop + Start-Menu shortcuts
+that keeps your `%USERPROFILE%\.jarvis` data across upgrades. The exe is **unsigned** (SmartScreen
+warns on first run → *More info → Run anyway*). Ollama and the model are installed separately.
+
 Add `-GpuStt` to install the CUDA libraries that let Whisper run on the GPU (≈1 GB;
 optional, since CPU transcription is fine).
 
@@ -82,6 +96,7 @@ Two optional one-time choices:
 | Text only, no voice | `.\jarvis.cmd chat` |
 | Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (Enter in the terminal) |
 | One-shot from a script | `.\jarvis.cmd ask "what's on my calendar file today?"` |
+| System health (Ollama, model, learning, agents, GPU) | `.\jarvis.cmd health` (`--json`) |
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |
 | Expose tools to OpenCode/Hermes | `.\jarvis.cmd mcp` |

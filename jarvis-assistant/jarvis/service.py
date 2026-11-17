@@ -24,7 +24,14 @@ from .logs import log
 
 TASK = "JARVIS"
 EXIT_ALREADY_RUNNING = 3
-INSTALL_DIR = Path(__file__).resolve().parent.parent
+
+FROZEN = bool(getattr(sys, "frozen", False))      # True when packaged as JARVIS.exe (PyInstaller)
+if FROZEN and hasattr(sys, "_MEIPASS"):
+    INSTALL_DIR = Path(sys._MEIPASS)              # bundled read-only code + data
+    APP_DIR = Path(sys.executable).resolve().parent   # folder that holds JARVIS.exe
+else:
+    INSTALL_DIR = Path(__file__).resolve().parent.parent
+    APP_DIR = INSTALL_DIR
 
 
 def _python(windowless: bool = True) -> str:
@@ -34,6 +41,23 @@ def _python(windowless: bool = True) -> str:
         if w.exists():
             return str(w)
     return str(exe)
+
+
+def _jarvis_cmd(*args: str, windowless: bool = True) -> list[str]:
+    """Full command to run a `jarvis` sub-command, packaged or from source.
+
+    Frozen: the packaged executable runs sub-commands directly (`JARVIS.exe learn run`).
+    Source: the Python interpreter runs the module (`python -m jarvis learn run`)."""
+    if FROZEN:
+        return [sys.executable, *args]
+    return [_python(windowless), "-m", "jarvis", *args]
+
+
+def _task_exec(*args: str) -> tuple[str, str]:
+    """(Command, Arguments) for a Task Scheduler <Exec>, packaged or from source."""
+    if FROZEN:
+        return sys.executable, " ".join(args)
+    return _python(), "-m jarvis " + " ".join(args)
 
 
 def task_xml(user: str, python: str, workdir: str, delay_seconds: int = 30,
@@ -83,7 +107,8 @@ def install_learning(cfg) -> int:
         print("Automatic start uses Windows Task Scheduler; run this on the Windows PC. On this "
               "machine you can still run it in the foreground with:  jarvis learn run")
         return 1
-    xml = task_xml(_windows_user(), _python(), str(INSTALL_DIR), args="-m jarvis learn run",
+    exe, exe_args = _task_exec("learn", "run")
+    xml = task_xml(_windows_user(), exe, str(APP_DIR), args=exe_args,
                    description="JARVIS 24/7 cybersecurity self-education service.")
     path = cfg.home / "jarvis-learning-task.xml"
     path.write_text(xml, encoding="utf-16")
@@ -159,7 +184,8 @@ def install(cfg) -> int:
     if sys.platform != "win32":
         print("Automatic start is set up with Windows Task Scheduler; run this on the Windows PC.")
         return 1
-    xml = task_xml(_windows_user(), _python(), str(INSTALL_DIR))
+    exe, exe_args = _task_exec("supervise")
+    xml = task_xml(_windows_user(), exe, str(APP_DIR), args=exe_args)
     path = cfg.home / "jarvis-task.xml"
     path.write_text(xml, encoding="utf-16")
     proc = _schtasks("/Create", "/TN", TASK, "/XML", str(path), "/F")
@@ -213,8 +239,8 @@ class Supervisor:
                  grace: float = 120, max_misses: int = 3, sleep=time.sleep):
         self.cfg = cfg
         self.port = int(cfg.get("hud.port", 7979))
-        self.command = command or [_python(), "-m", "jarvis", "run", "--headless",
-                                   "--parent-pid", str(os.getpid())]
+        self.command = command or _jarvis_cmd("run", "--headless",
+                                               "--parent-pid", str(os.getpid()))
         self.check_every, self.grace, self.max_misses = check_every, grace, max_misses
         self.sleep = sleep
         self.stopping = False
@@ -232,7 +258,7 @@ class Supervisor:
             kwargs["creationflags"] = 0x08000000          # CREATE_NO_WINDOW
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         proc = subprocess.Popen(self.command, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
-                                cwd=str(INSTALL_DIR), env=env, **kwargs)
+                                cwd=str(APP_DIR), env=env, **kwargs)
         fh.close()
         return proc
 

@@ -81,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--headless", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--parent-pid", type=int, help=argparse.SUPPRESS)
     sub.add_parser("chat", help="text chat only")
+    he = sub.add_parser("health", help="one-shot health check: Ollama, model, learning, agents, GPU")
+    he.add_argument("--json", action="store_true")
     lc = sub.add_parser("launch", help="one-click start: activate 24/7 learning, then open JARVIS")
     lc.add_argument("--no-voice", action="store_true", help="text only (no microphone)")
     lc.add_argument("--hud", action="store_true", help="also open the 3D/web interface window")
@@ -136,7 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     hm.add_argument("task", nargs="*", help="the task text for `ask`")
     hm.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     args = parser.parse_args(argv)
-    cmd = args.cmd or "run"
+    # Packaged (JARVIS.exe) with no sub-command: do the full one-click start. From source,
+    # `jarvis` stays the voice+terminal `run` (the Desktop jarvis.cmd calls `launch` explicitly).
+    cmd = args.cmd or ("launch" if getattr(sys, "frozen", False) else "run")
 
     if cmd == "launch":
         # One-click entry (the Desktop shortcut): make the 24/7 learning service active, then
@@ -200,6 +204,55 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         cfg.ensure_dirs()
         print(apply_power_mode(cfg, args.mode))
+        return 0
+    if cmd == "health":
+        import json as _json
+
+        from . import __version__, learning
+        from .config import current_power_mode
+        from .llm import Ollama, OllamaError
+        cfg = _cfg(args)
+        cfg.ensure_dirs()
+        llm = Ollama(cfg.get("llm.host"))
+        try:
+            ver, ollama_up = llm.version(), True
+        except OllamaError:
+            ver, ollama_up = None, False
+        model = cfg.get("llm.model")
+        model_ok = bool(ollama_up and llm.has_model(model))
+        snap = learning.status_snapshot(cfg)
+        from .hermes.orchestrator import Hermes
+        from .tools.registry import load_builtin_tools
+        load_builtin_tools()
+        agents = len(Hermes.roster())
+        hw, k = snap["hardware"], snap.get("knowledge", {})
+        report = {
+            "version": __version__, "ollama_up": ollama_up, "ollama_version": ver,
+            "model": model, "model_installed": model_ok,
+            "learning_service_running": snap["service_running"],
+            "continuous_research_enabled": snap["learning_enabled"], "paused": snap["paused"],
+            "hermes_agents": agents, "knowledge_passages": k.get("passages", 0),
+            "gpu": hw.get("gpu"), "vram_total_mb": hw.get("vram_total_mb"),
+            "ram_gb": hw.get("ram_gb"), "disk_free_gb": hw.get("disk_free_gb"),
+            "power_mode": current_power_mode(cfg),
+            "training_feasible": snap["training"]["feasible_on_this_gpu"],
+        }
+        if getattr(args, "json", False):
+            print(_json.dumps(report, indent=2))
+            return 0
+        m = lambda ok: "OK" if ok else "--"   # noqa: E731
+        print(f"JARVIS {report['version']} — system health\n")
+        print(f"  [{m(ollama_up)}] Ollama           : {('up ' + str(ver)) if ollama_up else 'not reachable (start Ollama)'}")
+        print(f"  [{m(model_ok)}] Chat model       : {model} {'installed' if model_ok else '(run: jarvis setup)'}")
+        print(f"  [{m(snap['service_running'])}] Learning service : {'running' if snap['service_running'] else 'stopped (jarvis learn ensure)'}")
+        print(f"  [{m(agents >= 11)}] HERMES agents    : {agents} specialists")
+        print(f"  [{m(k.get('passages', 0) > 0)}] Knowledge base   : {k.get('passages', 0)} passages")
+        print(f"  [OK] Hardware         : {hw.get('gpu') or 'no GPU'}, {hw.get('vram_total_mb') or '?'}MB VRAM, "
+              f"{hw.get('ram_gb') or '?'}GB RAM, {hw.get('disk_free_gb') or '?'}GB free")
+        print(f"  [OK] Power mode       : {report['power_mode']}")
+        print(f"  [{m(report['training_feasible'])}] Local fine-tune  : {'feasible on this GPU' if report['training_feasible'] else 'not on this GPU (dry-run: jarvis learn train --dry-run)'}")
+        ready = ollama_up and model_ok and agents >= 11
+        print(f"\n  Overall: {'READY' if ready else 'NEEDS ATTENTION — address the items marked --'}")
         return 0
     if cmd == "learn":
         from . import learning
