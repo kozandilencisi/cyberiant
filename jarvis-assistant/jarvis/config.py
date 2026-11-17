@@ -34,8 +34,8 @@ DEFAULTS: dict[str, Any] = {
         "request_timeout": 300,
     },
     "assistant": {
-        "name": "JARVIS",
-        "honorific": "sir",       # how JARVIS addresses you; "" for none
+        "name": "Ahmet's Cyber Assistant",
+        "honorific": "sir",       # how the assistant addresses you; "" for none
         "max_tool_steps": 8,
         "tool_result_chars": 4000,
         "resume_hours": 12,       # continue the previous conversation if this recent
@@ -109,9 +109,9 @@ DEFAULTS: dict[str, Any] = {
         "task_timeout": 900,
     },
     "hud": {
-        "ui": "lite",             # "lite" = lightweight chat page (default); "3d" = WebGL core
-        "enabled": True,          # the web interface server; `jarvis run --hud` opens the window
-        "window": "app",          # app (chromeless Edge/Chrome window) | browser | none
+        "ui": "lite",             # the lightweight browser chat page
+        "enabled": True,          # the web interface server (started by `jarvis serve`)
+        "window": "browser",      # `jarvis run --hud` opens your browser at the local URL
         "remote": "off",          # off | tailscale  (private to your tailnet via Tailscale Serve)
         "tailscale_users": [],    # e.g. ["you@gmail.com"]; empty = the PC owner's login; ["*"] = anyone
         "remote_port": 7443,      # HTTPS port on your tailnet (Funnel cannot use it)

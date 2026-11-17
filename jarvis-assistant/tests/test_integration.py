@@ -184,7 +184,7 @@ def test_hud_requires_token_and_origin(tmp_path):
             opener.open(base + "/")
         assert e.value.code == 403
         page = opener.open(hud.url).read().decode()
-        assert "JARVIS" in page and hud.token in page
+        assert "Cyber Assistant" in page and hud.token in page
         req = urllib.request.Request(base + "/api/send", data=b'{"text": "hello"}', method="POST",
                                      headers={"X-Jarvis-Token": hud.token, "Content-Type": "application/json"})
         assert json.loads(opener.open(req).read())["ok"]

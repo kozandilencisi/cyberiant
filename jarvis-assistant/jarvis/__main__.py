@@ -96,9 +96,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("chat", help="text chat only")
     he = sub.add_parser("health", help="one-shot health check: Ollama, model, learning, agents, GPU")
     he.add_argument("--json", action="store_true")
-    lc = sub.add_parser("launch", help="one-click start: activate 24/7 learning, then open JARVIS")
-    lc.add_argument("--no-voice", action="store_true", help="text only (no microphone)")
-    lc.add_argument("--hud", action="store_true", help="also open the 3D/web interface window")
     sv2 = sub.add_parser("serve", help="run the browser interface as a server (START_JARVIS.bat uses this)")
     sv2.add_argument("--port", type=int, help="local port (default 7979; auto-picks a free one if taken)")
     sv2.add_argument("--no-open", action="store_true", help="do not auto-open the browser")
@@ -154,20 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     hm.add_argument("task", nargs="*", help="the task text for `ask`")
     hm.add_argument("--yes", action="store_true", help="approve every action (use with care)")
     args = parser.parse_args(argv)
-    # Packaged (JARVIS.exe) with no sub-command: do the full one-click start. From source,
-    # `jarvis` stays the voice+terminal `run` (the Desktop jarvis.cmd calls `launch` explicitly).
-    cmd = args.cmd or ("launch" if getattr(sys, "frozen", False) else "run")
-
-    if cmd == "launch":
-        # One-click entry (the Desktop shortcut): make the 24/7 learning service active, then
-        # open the primary terminal interface. Auto-activating learning is intentional and
-        # idempotent; it never blocks or fails the assistant from opening.
-        from . import service
-        try:
-            service.ensure_learning(_cfg(args))
-        except Exception as exc:                      # never let setup stop the UI from opening
-            print(f"(continuous learning setup skipped: {str(exc)[:120]})")
-        cmd = "run"                                   # fall through to the terminal interface
+    cmd = args.cmd or "run"      # the browser app is `serve` (START_JARVIS.bat); `run` is the dev terminal
 
     if cmd == "doctor":
         from . import doctor

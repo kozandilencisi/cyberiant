@@ -1,6 +1,6 @@
-"""Server for the 3D interface (stdlib only). Listens on 127.0.0.1 only, on up to three
-ports, one per way in (see remote.py): the local window, Tailscale Serve, and a
-Cloudflare Tunnel for your own domain. Each port has its own policy. The PC window has
+"""Server for the browser interface (stdlib only). Listens on 127.0.0.1 only, on up to three
+ports, one per way in (see remote.py): the local browser, Tailscale Serve, and a
+Cloudflare Tunnel for your own domain. Each port has its own policy. The local page has
 its own per-run token; the remote ports share a separate persistent one (or a device key
 for /api/ask). POSTs need the token in a header and the page's own origin, so other
 websites cannot send commands (CSRF / DNS-rebinding protection).
@@ -24,8 +24,7 @@ from ..logs import log
 from . import remote
 from .public import DeviceKeys, PublicPolicy
 
-HTML_PATH = Path(__file__).with_name("hud.html")     # the 3D/WebGL interface
-LITE_PATH = Path(__file__).with_name("lite.html")    # the lightweight chat interface (default)
+LITE_PATH = Path(__file__).with_name("lite.html")    # the browser chat interface
 STATIC_DIR = Path(__file__).with_name("static")
 _STATIC_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 _FORWARD = {"user", "token", "assistant", "state", "tool_start", "tool_end", "tool_denied",
@@ -410,9 +409,7 @@ class HudServer:
                     return self._forbidden()
                 if path == "/":
                     token = hud.zone_token(self.zone)
-                    page = LITE_PATH if str(hud.cfg.get("hud.ui", "lite")).lower() != "3d" \
-                        and LITE_PATH.exists() else HTML_PATH
-                    html = page.read_text(encoding="utf-8") \
+                    html = LITE_PATH.read_text(encoding="utf-8") \
                         .replace("__STATICQ__", f"?t={token}" if self.zone == "local" else "") \
                         .replace("__TOKEN__", token).replace("__ZONE__", self.zone)
                     cookie = None

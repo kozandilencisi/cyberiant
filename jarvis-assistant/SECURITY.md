@@ -36,11 +36,10 @@ explicitly authorized to assess.
 
 ## Distribution safety
 
-- The release contains **no** API keys, passwords, credentials, personal data or private training
-  datasets. (`%USERPROFILE%\.jarvis` is never packaged.)
-- The executable is currently **unsigned** — verify your download source. Sign it with your own
-  code-signing certificate (`signtool sign /fd sha256 ...`) before wider distribution.
-- Third-party components and their licences are listed in `docs/THIRD_PARTY.md`.
+- The source tree contains **no** API keys, passwords, credentials, personal data or private
+  training datasets. Your data stays in `%USERPROFILE%\.jarvis` and is never part of the repo.
+- There is no desktop executable or installer — you run it from source via `START.bat`.
+- Third-party component licences: see `LICENSE`.
 
 ## Reporting a vulnerability
 

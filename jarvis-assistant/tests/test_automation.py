@@ -178,11 +178,11 @@ def test_interface_serves_bundle_with_token_only(tmp_path):
     base = f"http://127.0.0.1:{hud.port}"
     try:
         page = opener.open(hud.url).read().decode()
-        assert 'name="jarvis-token"' in page and "/static/jarvis-ui.js" in page
-        js = opener.open(f"{base}/static/jarvis-ui.js?t={hud.token}")
-        assert js.headers["Content-Type"].startswith("text/javascript") and len(js.read()) > 100_000
+        assert 'name="jarvis-token"' in page and "/static/lite.js" in page
+        js = opener.open(f"{base}/static/lite.js?t={hud.token}")
+        assert js.headers["Content-Type"].startswith("text/javascript") and len(js.read()) > 1000
         with pytest.raises(urllib.error.HTTPError):
-            opener.open(f"{base}/static/jarvis-ui.js")                      # no token
+            opener.open(f"{base}/static/lite.js")                           # no token
         with pytest.raises(urllib.error.HTTPError):
             opener.open(f"{base}/static/..%2Fhud.py?t={hud.token}")         # no traversal
     finally:

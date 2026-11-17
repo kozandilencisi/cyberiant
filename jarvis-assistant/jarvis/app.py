@@ -17,15 +17,7 @@ from .scheduler import Scheduler
 from .tools.context import ToolContext, ToolExecutor
 from .tools.registry import REGISTRY, Registry, load_builtin_tools, load_plugins
 
-def _install_dir() -> Path:
-    """Where JARVIS's read-only code + bundled data live. Packaged with PyInstaller the bundle
-    is unpacked under sys._MEIPASS; in a source checkout it is the repo root. Never model-writable."""
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        return Path(sys._MEIPASS)
-    return Path(__file__).resolve().parent.parent
-
-
-INSTALL_DIR = _install_dir()                           # code + bundled data: never writable by the model
+INSTALL_DIR = Path(__file__).resolve().parent.parent   # code + plugins: never writable by the model
 REPO_PLUGINS = INSTALL_DIR / "plugins"
 
 

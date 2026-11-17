@@ -46,19 +46,10 @@ def test_serves_lite_page_by_default(tmp_path):
     try:
         code, body, ctype = _get(f"http://127.0.0.1:{hud.port}/?t={hud.token}")
         assert code == 200 and "text/html" in ctype
-        assert "/static/lite.js" in body and "JARVIS" in body
-        assert "jarvis-ui.js" not in body               # not the 3D page
+        assert "/static/lite.js" in body and "Cyber Assistant" in body
+        assert "jarvis-ui.js" not in body               # the 3D page is gone
         # token/zone are injected for the client
         assert hud.token in body and 'name="jarvis-zone" content="local"' in body
-    finally:
-        hud.stop()
-
-
-def test_serves_3d_page_when_configured(tmp_path):
-    hud, _ = _server(tmp_path, ui="3d")
-    try:
-        _code, body, _ = _get(f"http://127.0.0.1:{hud.port}/?t={hud.token}")
-        assert "jarvis-ui.js" in body and "/static/lite.js" not in body
     finally:
         hud.stop()
 

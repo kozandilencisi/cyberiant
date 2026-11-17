@@ -94,23 +94,22 @@ Write-Host "knowledge base while you work; runs headless, no microphone). Remove
 Write-Host "'.\jarvis.cmd learn uninstall'."
 & $venvPy -m jarvis learn install
 
-if (-not $NoShortcut -and (Ask "Create a 'JARVIS' shortcut on the Desktop?")) {
+if (-not $NoShortcut -and (Ask "Create a Desktop shortcut to start the assistant?")) {
     $desktop = [Environment]::GetFolderPath("Desktop")
     $shell = New-Object -ComObject WScript.Shell
-    $lnk = $shell.CreateShortcut((Join-Path $desktop "JARVIS.lnk"))
-    $lnk.TargetPath = Join-Path $PSScriptRoot "jarvis.cmd"
+    $lnk = $shell.CreateShortcut((Join-Path $desktop "Ahmet's Cyber Assistant.lnk"))
+    $lnk.TargetPath = Join-Path $PSScriptRoot "START.bat"
     $lnk.WorkingDirectory = $PSScriptRoot
-    $lnk.Description = "JARVIS - one-click start (activates 24/7 learning, then opens the assistant)"
-    # Use the terminal icon so the one-click launcher is recognisable on the Desktop.
+    $lnk.Description = "Start Ahmet's Cyber Assistant (browser app)"
     $lnk.IconLocation = "$env:SystemRoot\System32\cmd.exe,0"
     $lnk.Save()
-    Write-Host "Desktop shortcut 'JARVIS' created - double-click it to start everything."
+    Write-Host "Desktop shortcut created - double-click it to start the browser app."
 }
 
 Write-Step "Done"
-Write-Host "One-click start:     double-click the Desktop 'JARVIS' shortcut, or .\jarvis.cmd"
-Write-Host "                     (activates 24/7 learning in the background, then opens JARVIS)"
-Write-Host "Text only:           .\jarvis.cmd chat"
-Write-Host "Learning status:     .\jarvis.cmd learn status"
-Write-Host "Bug-bounty library:  .\jarvis.cmd knowledge harvest bug-bounty-writeups --max 25"
-Write-Host "Verify everything:   .\jarvis.cmd selftest --audio"
+Write-Host "Start the browser app:  double-click START.bat (or the Desktop shortcut)"
+Write-Host "                        -> it opens your browser to the chat and prints the local URL"
+Write-Host "Health check:           .\jarvis.cmd health"
+Write-Host "Learning status:        .\jarvis.cmd learn status"
+Write-Host "Bug-bounty library:     .\jarvis.cmd knowledge harvest bug-bounty-writeups --max 25"
+Write-Host "Remote access (phone):  .\jarvis.cmd remote on    (see docs/BROWSER.md)"

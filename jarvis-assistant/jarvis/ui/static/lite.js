@@ -118,8 +118,7 @@
   }
   document.getElementById("send").onclick = send;
   document.getElementById("stop").onclick = function () { post("/api/stop", {}); };
-  var mic = document.getElementById("mic");
-  if (ZONE === "local") { mic.hidden = false; mic.onclick = function () { post("/api/ptt", {}); }; }
+  // browser-only: no microphone / push-to-talk (the mic stays hidden)
 
   // ---- composer ----------------------------------------------------------
   function sizeInput() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; }
@@ -198,8 +197,7 @@
         for (var i = 0; i < modelSel.options.length; i++)
           if (modelSel.options[i].value === s.model) modelSel.value = s.model;
       }
-      if (s.wake) document.getElementById("wake").textContent = 'say "' + s.wake + '" · ';
-      document.title = (s.name || "JARVIS");
+      document.title = (s.name || "Cyber Assistant");
       sysEl.textContent = "";
       sysEl.appendChild(sysItem("Ollama", s.ollama ? "on" : "off", s.ollama ? "on" : "off"));
       sysEl.appendChild(sysItem("HERMES", s.agents != null ? s.agents : 0));

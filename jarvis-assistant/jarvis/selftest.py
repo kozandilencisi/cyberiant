@@ -257,13 +257,11 @@ def t_interface(cfg: Config):
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         page = opener.open(hud.url, timeout=5).read()
-        js = opener.open(f"http://127.0.0.1:{hud.port}/static/jarvis-ui.js?t={hud.token}", timeout=5).read()
-        assert b"jarvis-token" in page and len(js) > 100_000
+        js = opener.open(f"http://127.0.0.1:{hud.port}/static/lite.js?t={hud.token}", timeout=5).read()
+        assert b"jarvis-token" in page and len(js) > 1000
     finally:
         hud.stop()
-    from .ui.window import _candidates
-    browsers = _candidates()
-    return f"served OK; window via {Path(browsers[0]).name if browsers else 'default browser'}"
+    return "browser interface served OK"
 
 
 @check("single-instance lock")

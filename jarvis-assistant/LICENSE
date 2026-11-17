@@ -27,8 +27,8 @@ This product bundles third-party components under their own licences:
 * The security-skill reference library in .claude/skills/ is derived from the
   "security-scanning" plugin of wshobson/agents (https://github.com/wshobson/agents),
   MIT Licensed.
-* Python runtime and packages bundled by PyInstaller (psutil, python-docx, pypdf,
-  and their dependencies) retain their respective licences; see docs/THIRD_PARTY.md.
+* Python dependencies (psutil, python-docx, pypdf, and the optional extras) retain their
+  own licences; install them with pip and see each project for details.
 
 JARVIS is a defensive and authorized-testing tool. Use it only on systems you own
 or are explicitly authorized to assess.

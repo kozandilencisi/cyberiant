@@ -1,21 +1,22 @@
-# JARVIS: a local voice assistant & cybersecurity workstation for your Windows PC
+# Ahmet's Cyber Assistant — a local, browser-based cybersecurity AI
 
-A JARVIS-inspired personal assistant that **listens, thinks, remembers and acts**,
-running entirely locally on your own hardware with Ollama. It is built and tuned for a
+A private cybersecurity assistant that runs **entirely on your own Windows PC** with Ollama.
+Start it with one command and talk to it in your **browser**: a clean chat backed by an
+**11-agent HERMES** security team, a RAG **knowledge base** it continuously educates itself from,
+authorized-only scanning, and local model fine-tuning. Built and tuned for a
 **GTX 1660 Ti (6 GB) + 32 GB RAM** Windows 11 machine.
 
-Say **"Hey Jarvis"** and talk. A holographic 3D core reacts to your voice and its own,
-showing when it is listening, thinking, executing and speaking. It answers in a natural British voice, opens apps,
-controls volume and media, reads your screen, manages files, researches the web,
-sets reminders, remembers what you tell it across restarts, and hands coding work to
-OpenCode or long jobs to the Hermes CLI. Anything risky waits for your **"yes"**.
-
-It is also a **defensive cybersecurity workstation**: a scope-gated security-assessment
-platform (code/dependency/secret scanning, web/network checks, authorized lab pentesting),
-a living RAG **knowledge base** it learns from, and **HERMES** — a team of eleven specialist
-security agents over the same local model. Everything stays authorized-only, approval-gated
-and audited. See [Cybersecurity workstation](#cybersecurity-workstation-hermes) below and
+It is a **defensive cybersecurity workstation**: scope-gated security assessment
+(code/dependency/secret scanning, web/network checks, authorized lab pentesting), a living RAG
+**knowledge base**, and **HERMES** — eleven specialist security agents over the same local model.
+Everything stays local, authorized-only, approval-gated and audited. It **finds and validates**
+weaknesses and reasons over real tool output — it never exploits and never fabricates findings.
+See [Cybersecurity workstation](#cybersecurity-workstation-hermes) and
 [docs/SECURITY_PLATFORM.md](docs/SECURITY_PLATFORM.md).
+
+> The command and Python package are named `jarvis` (the project's original name); the app's
+> **display name is "Ahmet's Cyber Assistant"**. The interface is the browser — there is no
+> desktop executable, installer or 3D window.
 
 > Honest scope: this is an LLM agent with a 4-billion-parameter local model, not
 > the film's AI. It is good at everyday computer tasks, quick research and
@@ -24,60 +25,34 @@ and audited. See [Cybersecurity workstation](#cybersecurity-workstation-hermes) 
 > tool output — it does not exploit, and it never fabricates findings. See
 > [Testing status](#testing-status) for what has been verified where.
 
-> **Two things named "Hermes":** the **Hermes CLI** is a separate third-party agent JARVIS
+> **Two things named "Hermes":** the **Hermes CLI** is a separate third-party agent this assistant
 > can *delegate* long jobs to (see [Delegation](#using-it-with-opencode-and-hermes)).
-> **HERMES** (capitalised) is JARVIS's own built-in team of security specialist agents (see
-> [below](#cybersecurity-workstation-hermes)). They are unrelated.
+> **HERMES** (capitalised) is this project's own built-in team of security specialist agents (see
+> [below](#cybersecurity-workstation-hermes)). They are unrelated — and neither is the NousResearch
+> *hermes-agent* framework.
 
 ## Quick start (Windows 11)
 
-Prerequisites: **Ollama running** (it is already installed), and Python 3.11–3.13.
-If no suitable Python exists, the installer reuses the `uv` that Hermes ships, or
-offers a per-user Python install.
+Prerequisites: **Ollama running**, and Python 3.11–3.13. If no suitable Python exists, the
+installer reuses the `uv` that Hermes ships, or offers a per-user Python install.
 
-Run these **one line at a time** (don't paste the comments — in `cmd.exe` a `#` is not a
-comment and will be treated as an argument):
+Run these **one line at a time**:
 
 ```bat
 git clone https://github.com/projects-at/login-register-manage.git
 cd login-register-manage\jarvis-assistant
 powershell -ExecutionPolicy Bypass -File .\install.ps1
-.\jarvis.cmd selftest --audio
-.\jarvis.cmd knowledge seed
-.\jarvis.cmd
+START.bat
 ```
 
-What each line does: `install.ps1` sets up the environment, pulls models (asks before each
-download), and **registers the 24/7 self-education service**; `selftest --audio` verifies every
-capability; `knowledge seed` loads the curated security knowledge; the last `.\jarvis.cmd` starts
-the terminal interface + voice. The installer also asks "Create a Desktop shortcut? [Y/n]" —
-answer that **before** running the next line.
+`install.ps1` creates a private `.venv\`, pulls `qwen3.5:4b` and `nomic-embed-text` through Ollama,
+registers the 24/7 self-education service, and (optionally) adds a Desktop shortcut. Then
+**`START.bat`** starts the server in that window and **opens your browser to the chat** — it prints
+the local URL (`http://127.0.0.1:7979/?t=…`). See **[docs/BROWSER.md](docs/BROWSER.md)** for the
+browser flow, the model/agent selectors, and **Tailscale** remote access from your phone.
 
-**One-click start.** After install, just **double-click the Desktop "JARVIS" shortcut** (or run
-`.\jarvis.cmd` with no arguments). That one action activates the 24/7 continuous-learning service
-in the background and then opens the JARVIS terminal — nothing else to start by hand.
-
-The installer creates `.venv\` in this folder and `%USERPROFILE%\.jarvis\` (config,
-memory, ~800 MB of voice models), pulls `qwen3.5:4b` (3.3 GB) and `nomic-embed-text`
-(0.3 GB) through Ollama, registers the headless learning service, and optionally adds a Desktop
-shortcut. It **does not touch** Ollama, Hermes or OpenCode configuration.
-
-### Or build/install the packaged Windows app
-
-Prefer a double-click app over a source checkout? Build the executable + installer in one command
-(see [docs/INSTALLATION.md](docs/INSTALLATION.md)):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\packaging\build.ps1
-```
-
-This produces `dist\JARVIS_CYBERSECURITY\JARVIS.exe` and (with Inno Setup installed)
-`installer\Output\JARVIS_Setup.exe` — a per-user installer with Desktop + Start-Menu shortcuts
-that keeps your `%USERPROFILE%\.jarvis` data across upgrades. The exe is **unsigned** (SmartScreen
-warns on first run → *More info → Run anyway*). Ollama and the model are installed separately.
-
-Add `-GpuStt` to install the CUDA libraries that let Whisper run on the GPU (≈1 GB;
-optional, since CPU transcription is fine).
+Your data lives in `%USERPROFILE%\.jarvis\` (config, memory, knowledge base, trained models) and
+survives updates. The installer **does not touch** Ollama, Hermes or OpenCode configuration.
 
 Two optional one-time choices:
 - **How much runs without asking:** `.\jarvis.cmd power balanced` (auto-runs SAFE/LOW/MEDIUM
@@ -90,13 +65,11 @@ Two optional one-time choices:
 
 | Mode | Command |
 |---|---|
-| **Browser app** (server in CMD → chat in your browser) | double-click **`START_JARVIS.bat`** (or `.\jarvis.cmd serve`) — see [docs/BROWSER.md](docs/BROWSER.md) |
-| **One-click start** (activate 24/7 learning, then open JARVIS terminal) | double-click the Desktop **JARVIS** shortcut, or `.\jarvis.cmd` |
-| Terminal + voice (default, lightweight) | `.\jarvis.cmd` |
-| Also open the optional 3D/web window | `.\jarvis.cmd run --hud` |
-| Text only, no voice | `.\jarvis.cmd chat` |
-| Push-to-talk instead of a wake word | `.\jarvis.cmd run --push-to-talk` (Enter in the terminal) |
-| One-shot from a script | `.\jarvis.cmd ask "what's on my calendar file today?"` |
+| **Browser app** (server in CMD → chat in your browser) | double-click **`START.bat`** (or `.\jarvis.cmd serve`) — see [docs/BROWSER.md](docs/BROWSER.md) |
+| Specific port / don't auto-open | `.\jarvis.cmd serve --port 7990` · `--no-open` |
+| Remote access from your phone (Tailscale) | `.\jarvis.cmd remote on` (`off`, `status`) |
+| Text terminal (developer/debug) | `.\jarvis.cmd chat` |
+| One-shot from a script | `.\jarvis.cmd ask "summarise the latest CVEs"` |
 | System health (Ollama, model, learning, agents, GPU) | `.\jarvis.cmd health` (`--json`) |
 | Inspect hardware/software | `.\jarvis.cmd doctor` |
 | Compare models on your GPU | `.\jarvis.cmd bench` (`--save` to adopt the winner) |

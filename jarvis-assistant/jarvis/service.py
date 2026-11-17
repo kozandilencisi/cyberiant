@@ -24,14 +24,8 @@ from .logs import log
 
 TASK = "JARVIS"
 EXIT_ALREADY_RUNNING = 3
-
-FROZEN = bool(getattr(sys, "frozen", False))      # True when packaged as JARVIS.exe (PyInstaller)
-if FROZEN and hasattr(sys, "_MEIPASS"):
-    INSTALL_DIR = Path(sys._MEIPASS)              # bundled read-only code + data
-    APP_DIR = Path(sys.executable).resolve().parent   # folder that holds JARVIS.exe
-else:
-    INSTALL_DIR = Path(__file__).resolve().parent.parent
-    APP_DIR = INSTALL_DIR
+INSTALL_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = INSTALL_DIR
 
 
 def _python(windowless: bool = True) -> str:
@@ -44,19 +38,12 @@ def _python(windowless: bool = True) -> str:
 
 
 def _jarvis_cmd(*args: str, windowless: bool = True) -> list[str]:
-    """Full command to run a `jarvis` sub-command, packaged or from source.
-
-    Frozen: the packaged executable runs sub-commands directly (`JARVIS.exe learn run`).
-    Source: the Python interpreter runs the module (`python -m jarvis learn run`)."""
-    if FROZEN:
-        return [sys.executable, *args]
+    """Full command to run a `jarvis` sub-command: `python -m jarvis <args>`."""
     return [_python(windowless), "-m", "jarvis", *args]
 
 
 def _task_exec(*args: str) -> tuple[str, str]:
-    """(Command, Arguments) for a Task Scheduler <Exec>, packaged or from source."""
-    if FROZEN:
-        return sys.executable, " ".join(args)
+    """(Command, Arguments) for a Task Scheduler <Exec>."""
     return _python(), "-m jarvis " + " ".join(args)
 
 

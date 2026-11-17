@@ -1,17 +1,18 @@
-# JARVIS as a browser app (the `START_JARVIS.bat` flow)
+# Ahmet's Cyber Assistant — browser app (the `START.bat` flow)
 
 One CMD command → a server in that window → a browser chat. No executable, no installer, no 3D.
+(The internal command is still `jarvis`; the app's display name is **Ahmet's Cyber Assistant**.)
 
 ## Start it
 
-Double-click **`START_JARVIS.bat`** (or run it from a terminal). It:
+Double-click **`START.bat`** (or run it from a terminal). It:
 
-1. starts the JARVIS web server **in that window** (which becomes the live log console),
+1. starts the web server **in that window** (which becomes the live log console),
 2. auto-activates the 24/7 self-education service,
 3. opens your browser to the chat, and prints the local URL:
 
 ```
-JARVIS SERVER STARTING…
+AHMET'S CYBER ASSISTANT — SERVER STARTING…
   [OK] Python environment
   [OK] Ollama connection
   [OK] AI model: qwen3.5:4b
@@ -21,16 +22,16 @@ JARVIS SERVER STARTING…
   [OK] Learning engine
   [OK] Browser server
 
-  JARVIS ONLINE
+  ONLINE
   LOCAL ACCESS (open in your browser):
      http://127.0.0.1:7979/?t=<your-session-token>
 ```
 
-Keep the window open while you use JARVIS. **Press Ctrl+C** to stop it (graceful shutdown).
-To stop the background learning service too, run **`STOP_JARVIS.bat`**.
+Keep the window open while you use it. **Press Ctrl+C** to stop (graceful shutdown).
+To stop the background learning service too, run **`STOP.bat`**.
 
-Options: `START_JARVIS.bat --port 7990` (specific port; a free one is auto-picked if it's taken),
-`START_JARVIS.bat --no-open` (don't auto-open the browser).
+Options: `START.bat --port 7990` (specific port; a free one is auto-picked if it's taken),
+`START.bat --no-open` (don't auto-open the browser).
 
 > The URL includes a per-session **token** — it is your local login. Don't share it. A new token
 > is generated each run.
@@ -55,7 +56,7 @@ the public internet and is restricted to your tailnet identities.
 
 1. Install Tailscale on this PC and your phone/laptop; sign in to the same tailnet.
 2. On the PC: `.\jarvis.cmd remote on` (first run, Tailscale may print a link to enable Serve/HTTPS).
-3. Start JARVIS (`START_JARVIS.bat`). The server prints a **REMOTE ACCESS** line, e.g.
+3. Start JARVIS (`START.bat`). The server prints a **REMOTE ACCESS** line, e.g.
    `https://your-pc.your-tailnet.ts.net:7443/?t=<remote-token>`.
 4. Open that URL in your phone/laptop browser (same local chat UI).
 
@@ -90,7 +91,7 @@ choice to keep your working, tested agent layer rather than bolt on a heavy exte
 
 | Want | Command |
 |---|---|
-| Start the browser server | `START_JARVIS.bat` (or `jarvis.cmd serve`) |
+| Start the browser server | `START.bat` (or `jarvis.cmd serve`) |
 | Health check | `jarvis.cmd health` |
 | Learning status / controls | `jarvis.cmd learn status | pause | resume | bugbounty` |
 | Research latest CVEs now | `jarvis.cmd research now` |

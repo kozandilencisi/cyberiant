@@ -124,14 +124,14 @@ class Console:
         elif kind == "token":
             with self._lock:
                 if not self._streaming:
-                    sys.stdout.write(f"{CYAN}JARVIS:{RESET} ")
+                    sys.stdout.write(f"{CYAN}Assistant:{RESET} ")
                     self._streaming = True
                 sys.stdout.write(d["text"])
                 sys.stdout.flush()
         elif kind == "assistant":
             with self._lock:
                 if not self._streaming and d.get("text"):
-                    sys.stdout.write(f"{CYAN}JARVIS:{RESET} {d['text']}")
+                    sys.stdout.write(f"{CYAN}Assistant:{RESET} {d['text']}")
                 sys.stdout.write(f"  {DIM}({d.get('seconds', 0):.1f}s){RESET}\n> ")
                 sys.stdout.flush()
                 self._streaming = False
@@ -256,7 +256,7 @@ class Console:
             if self.hud and self.hud.public_url:
                 print(f"  public (your domain, Cloudflare login): {self.hud.public_url}")
         elif cmd == "/ui":
-            if self.hud is None:          # start the optional web/3D server on demand
+            if self.hud is None:          # start the browser server on demand
                 try:
                     from .hud import HudServer
                     self.hud = HudServer(jv, self.submit, self.broker, jv.cfg.get("hud.host", "127.0.0.1"),
@@ -267,9 +267,7 @@ class Console:
                 except OSError as exc:
                     print(f"{RED}  could not start the interface: {exc}{RESET}")
                     return True
-            from .window import open_window
-            self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
-            print(f"  opened {self.hud.url}")
+            print(f"  open in your browser: {self.hud.url}")
         elif cmd == "/talk":
             if self.voice:
                 self.voice.ptt.set()
@@ -288,7 +286,7 @@ class Console:
             power = jv.cfg.get("permissions.auto_approve", "low")
         hermes = getattr(jv.executor.ctx, "hermes", None)
         agents = len(hermes.roster()) if hermes is not None else 0
-        print(f"{CYAN}┌─ JARVIS ─ local cybersecurity assistant ─────────────────────────{RESET}")
+        print(f"{CYAN}┌─ {jv.cfg.get('assistant.name', 'Cyber Assistant')} ─ local ──────────────────────{RESET}")
         print(f"{CYAN}│{RESET} model {GREEN}{jv.cfg.get('llm.model')}{RESET}"
               f"   voice {'on' if self.voice else 'off'}"
               f"   power {power}"
@@ -331,13 +329,8 @@ class Console:
                         self.log(f"[ui] from your phone (Tailscale, private): {self.hud.remote_url}")
                     if self.hud.public_url:
                         self.log(f"[ui] from anywhere (your domain, Cloudflare login): {self.hud.public_url}")
-                if self.want_hud and not self.headless and not self.server_mode:  # open the local window only on request
-                    mode = jv.cfg.get("hud.window", "app")
-                    if mode == "app":
-                        from .window import open_window
-                        self.window = open_window(self.hud.url, jv.cfg.home / "ui-profile", log=self.log)
-                    elif mode == "browser":
-                        webbrowser.open(self.hud.url)
+                if self.want_hud and not self.headless and not self.server_mode:  # open the browser on request
+                    webbrowser.open(self.hud.url)
             except OSError as exc:
                 self.log(f"[hud] could not start on port {jv.cfg.get('hud.port')}: {exc}")
         if self.want_voice:
@@ -440,7 +433,8 @@ class Console:
         hermes = getattr(jv.executor.ctx, "hermes", None)
         agents = len(hermes.roster()) if hermes is not None else 0
         learning = bool(jv.cfg.get("research.enabled", False))
-        print(f"\n{CYAN}JARVIS SERVER STARTING…{RESET}")
+        name = jv.cfg.get("assistant.name", "Cyber Assistant")
+        print(f"\n{CYAN}{str(name).upper()} — SERVER STARTING…{RESET}")
         print(f"  {ok(True)} Python environment")
         print(f"  {ok(ollama)} Ollama connection" + ("" if ollama else f"   {AMBER}(start Ollama){RESET}"))
         print(f"  {ok(model_ok)} AI model: {GREEN}{model}{RESET}" + ("" if model_ok else f"   {AMBER}(jarvis setup){RESET}"))
@@ -451,7 +445,7 @@ class Console:
         print(f"  {ok(self.hud is not None)} Browser server")
         print()
         if self.hud is not None:
-            print(f"{GREEN}  JARVIS ONLINE{RESET}")
+            print(f"{GREEN}  ONLINE{RESET}")
             print(f"  LOCAL ACCESS (open in your browser):\n     {CYAN}{self.hud.url}{RESET}")
             if self.hud.remote_url:
                 print(f"  REMOTE ACCESS (Tailscale, your devices):\n     {CYAN}{self.hud.remote_url}{RESET}")
@@ -460,7 +454,7 @@ class Console:
         else:
             print(f"{RED}  Browser server did not start — the port may be in use. "
                   f"Try: jarvis serve --port 7990{RESET}")
-        print(f"\n{DIM}  Live logs stream below. Press Ctrl+C to stop JARVIS.{RESET}\n")
+        print(f"\n{DIM}  Live logs stream below. Press Ctrl+C to stop the server.{RESET}\n")
         if self.open_browser and self.hud is not None:
             try:
                 webbrowser.open(self.hud.url)

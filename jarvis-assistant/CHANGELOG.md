@@ -1,6 +1,24 @@
 # Changelog
 
-All notable changes to JARVIS. Dates are ISO-8601. This project follows semantic versioning.
+All notable changes. Dates are ISO-8601. This project follows semantic versioning.
+(The app's display name is now **Ahmet's Cyber Assistant**; the command/package stays `jarvis`.)
+
+## [2.2.0] — 2026-11-17 — Browser-only; renamed; PC app removed
+
+### Removed
+- The **packaged Windows app**: PyInstaller build (`packaging/`), the Inno Setup installer
+  (`installer/`), `JARVIS.exe`/`JARVIS_Setup.exe`, and the one-click `launch` command.
+- The **3D/WebGL interface** (`hud.html`, `jarvis-ui.js`, `ui/src/`) and the **native desktop
+  window** (`ui/window.py`). The server now always serves the lightweight browser chat.
+- Exe/packaging-tied docs (INSTALLATION, TROUBLESHOOTING, SYSTEM_REPORT, THIRD_PARTY, ACCEPTANCE).
+
+### Changed
+- **Renamed** to "Ahmet's Cyber Assistant" across the UI (brand, title), the server startup
+  banner, the config default `assistant.name`, and the launch scripts.
+- `START_JARVIS.bat`/`STOP_JARVIS.bat` → **`START.bat`/`STOP.bat`**; `jarvis.cmd` with no
+  arguments now starts the browser server (`serve`). `install.ps1` is browser-first.
+- The app is now **browser-only**: one command (`START.bat`) → server in the CMD window → chat in
+  the browser. (The `jarvis chat` text terminal remains for developer/debug use.)
 
 ## [2.1.0] — 2026-11-17 — Browser-first mode
 
@@ -8,7 +26,7 @@ All notable changes to JARVIS. Dates are ISO-8601. This project follows semantic
 - **`jarvis serve`** — a browser-primary server command: prints the `[OK]` startup checklist +
   the local URL, keeps the CMD window as a live log console, auto-activates 24/7 learning, and
   shuts down gracefully on Ctrl+C. Picks a free port if the configured one is taken.
-- **`START_JARVIS.bat` / `STOP_JARVIS.bat`** — one command to run JARVIS as a browser app.
+- **`START.bat` / `STOP.bat`** — one command to run JARVIS as a browser app.
 - **Browser UI upgrades** to the lightweight chat: a **model selector** (switch local Ollama
   models without restarting), a **HERMES agent selector**, and a live status readout
   (`Ollama · HERMES · Learn · CPU · RAM`). New endpoints: `/api/models`, `/api/agents`,
