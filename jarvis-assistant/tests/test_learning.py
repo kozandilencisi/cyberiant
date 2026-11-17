@@ -32,6 +32,17 @@ def test_hardware_snapshot_keys():
         assert k in hw                                     # present even when probing fails
 
 
+def test_hardware_snapshot_reads_gpu_via_impl(monkeypatch):
+    """Regression: hardware_snapshot must call plat.impl.gpu_info (like doctor/system do), not
+    a non-existent plat.gpu_info — otherwise a real GPU is silently reported as absent."""
+    import jarvis.platform as plat
+    monkeypatch.setattr(plat.impl, "gpu_info",
+                        lambda: [{"name": "NVIDIA GeForce GTX 1660 Ti", "vram_total_mb": 6144,
+                                  "vram_used_mb": 1000}])
+    hw = L.hardware_snapshot()
+    assert hw["vram_total_mb"] == 6144 and hw["gpu"] and "1660" in hw["gpu"]
+
+
 def test_status_and_pause_roundtrip(tmp_path):
     cfg = _cfg(tmp_path)
     assert L.is_paused(cfg) is False

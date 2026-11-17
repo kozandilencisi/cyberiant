@@ -40,7 +40,7 @@ def hardware_snapshot() -> dict:
     snap = {"vram_total_mb": None, "vram_used_mb": None, "gpu": None,
             "ram_gb": None, "ram_used_pct": None, "cpu_pct": None, "disk_free_gb": None}
     try:
-        gpus = plat.gpu_info()
+        gpus = plat.impl.gpu_info()        # impl = the platform module (windows/posix)
         if gpus:
             snap["gpu"] = gpus[0].get("name")
             snap["vram_total_mb"] = gpus[0].get("vram_total_mb")
