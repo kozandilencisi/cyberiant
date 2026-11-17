@@ -64,7 +64,7 @@
     if (text && !curStream.textContent) curStream.textContent = text;
     curStream.classList.remove("cursor");
     if (seconds != null) {
-      var metaEl = el("div", "meta", "JARVIS · " + Number(seconds).toFixed(1) + "s");
+      var metaEl = el("div", "meta", (document.title || "Assistant") + " · " + Number(seconds).toFixed(1) + "s");
       curStream.parentNode.appendChild(metaEl);
     }
     curStream = null;
