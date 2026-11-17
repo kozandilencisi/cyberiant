@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis-assistant"
-version = "2.2.0"
+version = "2.3.0"
 description = "Local, voice-driven personal assistant and cybersecurity workstation for Windows built on Ollama"
 readme = "README.md"
 requires-python = ">=3.11"

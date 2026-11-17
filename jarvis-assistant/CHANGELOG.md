@@ -3,6 +3,27 @@
 All notable changes. Dates are ISO-8601. This project follows semantic versioning.
 (The app's display name is now **Ahmet's Cyber Assistant**; the command/package stays `jarvis`.)
 
+## [2.3.0] — 2026-11-17 — Three approved local models only
+
+### Changed
+- The AI model ecosystem is restricted to **exactly three approved local Ollama models**, with a
+  single source of truth in `jarvis/models.py` (tags verified on ollama.com, not guessed):
+  - **Nemotron Nano Uncensored 9B** — `eriktonon/nemotron-nano-uncensored:9b` (default, ~6.5 GB)
+  - **Dolphin 3 8B** — `dolphin3:8b` (~4.9 GB)
+  - **Qwen Abliterated 4B** — `huihui_ai/qwen3-abliterated:4b` (~2.5 GB, fits 6 GB VRAM)
+- Browser model selector shows **only** these three (label, size, installed status, selected).
+  Switching is runtime (no restart); the previous model is **unloaded** so one loads at a time.
+- The active model can **only ever** be one of the three — an unapproved id is refused in the
+  browser, the `/model` command, the `--model` flag, and the training adopt step (no silent
+  fourth model / no automatic substitution). `set_active_model()` is the single choke point.
+- Default changed from `qwen3.5:4b` to the Nemotron tag; `setup`/`doctor` pull/recommend only
+  approved models; the startup banner lists all three with availability and warns (never falls
+  back) if the default isn't installed. `docs/MODEL_SELECTION.md` rewritten.
+
+### Preserved
+- HERMES, all cybersecurity agents, persistent memory, RAG and the continuous learning engine
+  are unchanged and use the selected model. Embeddings (`nomic-embed-text`) are unaffected.
+
 ## [2.2.0] — 2026-11-17 — Browser-only; renamed; PC app removed
 
 ### Removed

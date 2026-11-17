@@ -281,16 +281,23 @@ class HudServer:
         return st
 
     def models(self) -> dict:
-        """Installed local Ollama models for the model selector, plus the current one."""
-        names: list[str] = []
+        """The three approved models for the selector, each with availability + size/context."""
+        from .. import models as M
+        installed: set[str] = set()
         try:
             for m in self.jv.llm.list_models():
                 n = m.get("name") if isinstance(m, dict) else None
                 if n:
-                    names.append(n)
+                    installed.add(n)
+                    if n.endswith(":latest"):
+                        installed.add(n[: -len(":latest")])
         except Exception:
             pass
-        return {"current": self.jv.cfg.get("llm.model"), "models": sorted(set(names))}
+        current = self.jv.cfg.get("llm.model")
+        out = []
+        for m in M.APPROVED_MODELS:
+            out.append({**m, "available": m["id"] in installed, "selected": m["id"] == current})
+        return {"current": current, "models": out}
 
     def agents(self) -> list[dict]:
         """The HERMES specialist roster for the agent selector."""
@@ -300,16 +307,21 @@ class HudServer:
         return [{"key": r.key, "name": r.name, "summary": r.summary} for r in hermes.roster()]
 
     def set_model(self, name: str) -> bool:
-        """Switch the chat model at runtime (no restart). Only to an installed model."""
+        """Switch the chat model at runtime (no restart). ONLY to one of the three approved
+        models; an unapproved id is refused. Frees VRAM by unloading the previous model so only
+        one is resident at a time (for a 6 GB GPU)."""
+        from .. import models as M
         name = str(name or "").strip()
-        if not name:
+        if not M.is_approved(name):
             return False
-        try:
-            if not self.jv.llm.has_model(name):
-                return False
-        except Exception:
+        prev = self.jv.cfg.get("llm.model")
+        if not M.set_active_model(self.jv.cfg, name):
             return False
-        self.jv.cfg.set("llm.model", name)
+        if prev and prev != name:
+            try:
+                self.jv.llm.unload(prev)      # one model at a time: unload the old one
+            except Exception:
+                pass
         log.info("chat model switched to %s via the browser", name)
         return True
 

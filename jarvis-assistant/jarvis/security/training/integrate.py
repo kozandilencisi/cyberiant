@@ -86,19 +86,27 @@ def adopt_if_better(cfg, llm, candidate_name: str, *, eval_path: Path | None = N
                     progress=lambda _s: None) -> dict:
     """Compare the candidate with the current model; adopt (update config) only if it wins.
     Always leaves a backup so you can roll back."""
+    from ... import models as M
     from . import evaluate
     current = cfg.get("llm.model")
     backup = backup_model(current)
     cmp = evaluate.compare(llm, current, candidate_name, eval_path=eval_path, progress=progress)
     adopted = False
-    if cmp["recommend_adopt"]:
+    # Only three approved models may ever become the active brain. A fine-tuned candidate is
+    # evaluated and reported, but NEVER auto-adopted as the runtime model (no silent fourth model).
+    if cmp["recommend_adopt"] and M.is_approved(candidate_name):
         from ...ui.remote import set_option
         try:
             set_option(cfg.path or cfg.home / "config.toml", "llm", "model", candidate_name)
             adopted = True
         except Exception as exc:
             cmp["adopt_error"] = str(exc)
-    return {**cmp, "adopted": adopted, "backup": backup, "previous_model": current,
-            "note": ("Adopted the fine-tuned model; config.toml updated. Roll back with the backup "
-                     "if needed." if adopted else
-                     "Kept the current model (candidate did not clearly improve). Backup still created.")}
+    if adopted:
+        note = "Adopted; config.toml updated. Roll back with the backup if needed."
+    elif cmp["recommend_adopt"]:
+        note = (f"The fine-tuned model scored well, but it is NOT one of the three approved models, "
+                f"so it was NOT adopted (no automatic model substitution). It remains in Ollama as "
+                f"{candidate_name} for your manual review.")
+    else:
+        note = "Kept the current model (candidate did not clearly improve). Backup still created."
+    return {**cmp, "adopted": adopted, "backup": backup, "previous_model": current, "note": note}

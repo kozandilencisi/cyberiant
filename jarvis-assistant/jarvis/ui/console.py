@@ -171,25 +171,21 @@ class Console:
             jv.agent.cancel.set()
             print(f"{AMBER}Interrupting the current task…{RESET}")
         elif cmd == "/model":
+            from .. import models as M
             name = arg.strip()
             if not name:
                 print(f"  current model: {jv.cfg.get('llm.model')}")
-                try:
-                    names = [m.get("name") or m.get("model") for m in jv.llm.list_models()]
-                    if names:
-                        print(f"  installed: {', '.join(n for n in names if n)}")
-                except Exception:
-                    pass
+                print("  approved models (switch with /model <id>):")
+                for m in M.APPROVED_MODELS:
+                    mark = " <- active" if m["id"] == jv.cfg.get("llm.model") else ""
+                    print(f"    {m['id']}   ({m['label']}, {m['approx_size']}){mark}")
+            elif not M.is_approved(name):
+                print(f"{RED}  {name} is not an approved model. Choose one of:{RESET}")
+                for m in M.APPROVED_MODELS:
+                    print(f"    {m['id']}")
             else:
-                try:
-                    known = jv.llm.has_model(name)
-                except Exception:
-                    known = True   # Ollama unreachable now; let it fail at use time
-                if not known:
-                    print(f"{RED}  {name} is not installed in Ollama (run: ollama pull {name}){RESET}")
-                else:
-                    jv.cfg.set("llm.model", name)
-                    print(f"{GREEN}  chat model is now {name}{RESET} (applies to your next message)")
+                M.set_active_model(jv.cfg, name)
+                print(f"{GREEN}  chat model is now {M.label_for(name)}{RESET} (applies to your next message)")
         elif cmd == "/research":
             r = getattr(jv, "research", None)
             action = arg.strip().lower()
@@ -428,8 +424,20 @@ class Console:
             ollama = True
         except Exception:
             ollama = False
+        from .. import models as M
+        installed: set[str] = set()
+        if ollama:
+            try:
+                for mm in jv.llm.list_models():
+                    n = mm.get("name") if isinstance(mm, dict) else None
+                    if n:
+                        installed.add(n)
+                        if n.endswith(":latest"):
+                            installed.add(n[: -len(":latest")])
+            except Exception:
+                pass
         model = jv.cfg.get("llm.model")
-        model_ok = bool(ollama and model and jv.llm.has_model(model))
+        model_ok = model in installed
         hermes = getattr(jv.executor.ctx, "hermes", None)
         agents = len(hermes.roster()) if hermes is not None else 0
         learning = bool(jv.cfg.get("research.enabled", False))
@@ -437,12 +445,21 @@ class Console:
         print(f"\n{CYAN}{str(name).upper()} — SERVER STARTING…{RESET}")
         print(f"  {ok(True)} Python environment")
         print(f"  {ok(ollama)} Ollama connection" + ("" if ollama else f"   {AMBER}(start Ollama){RESET}"))
-        print(f"  {ok(model_ok)} AI model: {GREEN}{model}{RESET}" + ("" if model_ok else f"   {AMBER}(jarvis setup){RESET}"))
+        print(f"  {ok(model_ok)} AI model: {GREEN}{M.label_for(model)}{RESET}"
+              + ("" if model_ok else f"   {AMBER}(ollama pull {model}){RESET}"))
         print(f"  {ok(agents > 0)} HERMES integration ({agents} agents)")
         print(f"  {ok(bool(jv.memory))} Memory database")
         print(f"  {ok(agents > 0)} Cybersecurity agents")
         print(f"  {ok(learning)} Learning engine")
         print(f"  {ok(self.hud is not None)} Browser server")
+        print(f"  Approved models (pick in the browser — one loads at a time):")
+        for mm in M.APPROVED_MODELS:
+            av = mm["id"] in installed
+            tail = "" if av else f"   {AMBER}ollama pull {mm['id']}{RESET}"
+            print(f"      {ok(av)} {mm['label']}  ({mm['approx_size']}){tail}")
+        if not model_ok and ollama:
+            print(f"  {AMBER}Default model not installed yet — pull it, or pick an installed one "
+                  f"in the browser. It will never switch to an unapproved model.{RESET}")
         print()
         if self.hud is not None:
             print(f"{GREEN}  ONLINE{RESET}")

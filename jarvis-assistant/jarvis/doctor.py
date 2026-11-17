@@ -18,18 +18,18 @@ PACKAGES = ["numpy", "psutil", "sounddevice", "onnxruntime", "faster_whisper", "
 
 
 def recommend_model(vram_mb: int | None, ram_gb: float) -> tuple[str, str]:
-    """Pick a chat model that fits fully in VRAM with room for context + Whisper."""
+    """Report the default approved chat model and how it fits this GPU. The three approved
+    models (see jarvis/models.py) are chosen in the browser; one is loaded at a time."""
+    from .models import APPROVED_MODELS, DEFAULT_MODEL
+    qwen = APPROVED_MODELS[2]["label"]      # the 4B — fits best on small GPUs
     if vram_mb is None or vram_mb < 3500:
-        if ram_gb >= 16:
-            return "qwen3.5:4b", "no usable NVIDIA GPU found: runs on CPU (expect a few tokens/s)"
-        return "qwen3.5:2b", "small machine: 2B model on CPU"
-    if vram_mb < 5000:
-        return "qwen3.5:2b", "under 5 GB VRAM: the 2B model fits fully on the GPU"
-    if vram_mb < 8000:
-        return "qwen3.5:4b", "6 GB class GPU: the 4B model (3.3 GB) fits fully with 8K context + STT"
-    if vram_mb < 12000:
-        return "qwen3.5:9b", "8-11 GB VRAM: the 9B model (6.6 GB) fits fully"
-    return "qwen3.5:9b", "12 GB+ VRAM: 9B with long context (consider gemma4:12b-it-qat)"
+        note = "no usable NVIDIA GPU: runs on CPU (slow). The 4B model is the most practical."
+    elif vram_mb < 6500:
+        note = (f"{vram_mb} MB VRAM: the 9B default partially offloads to CPU (slower); "
+                f"'{qwen}' (2.5 GB) fits fully and is fastest — switch to it in the browser.")
+    else:
+        note = f"{vram_mb} MB VRAM: the approved models fit (the 9B is tight; one loads at a time)."
+    return DEFAULT_MODEL, note
 
 
 def _version(cmd: list[str]) -> str:

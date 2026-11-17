@@ -133,12 +133,20 @@ def ollama_models(cfg: Config, assume_yes: bool = False, model: str | None = Non
     except OllamaError as exc:
         print(f"Ollama is not reachable ({exc}). Start Ollama, then re-run setup.")
         return
-    for name, why in ((model or cfg.get("llm.model"), "chat model"),
-                      (cfg.get("llm.embed_model"), "embedding model for semantic memory")):
+    from . import models as M
+    default = model or cfg.get("llm.model")
+    # The embedding model + the default chat model first, then offer the other two approved
+    # chat models so they can be switched to instantly in the browser.
+    plan = [(cfg.get("llm.embed_model"), "embedding model for semantic memory"),
+            (default, f"default chat model — {M.label_for(default)}")]
+    for m in M.APPROVED_MODELS:
+        if m["id"] != default:
+            plan.append((m["id"], f"approved model — {m['label']}, {m['approx_size']}"))
+    for name, why in plan:
         if not name or llm.has_model(name):
             print(f"Ollama: {name} already installed.")
             continue
-        if _confirm(f"Pull {name} ({why}) into Ollama now?", assume_yes):
+        if _confirm(f"Pull {name} ({why})?", assume_yes):
             last = ""
             def progress(status: str, name: str = name) -> None:
                 nonlocal last
@@ -147,6 +155,8 @@ def ollama_models(cfg: Config, assume_yes: bool = False, model: str | None = Non
                 last = status
             llm.pull(name, progress)
             print()
+        else:
+            print(f"  (skip — pull later with:  ollama pull {name})")
 
 
 def write_config(cfg: Config, model: str) -> None:
@@ -164,10 +174,9 @@ def main(cfg: Config, assume_yes: bool = False) -> None:
     report = inspect(cfg)
     print(render(report))
     print()
-    model = report["recommendation"]["model"]
-    configured = cfg.get("llm.model")
-    if (cfg.home / "config.toml").exists():
-        model = configured
+    # Only the approved default/configured model is written and pulled (never the old
+    # hardware recommendation). The browser selector switches among the three approved models.
+    model = cfg.get("llm.model")
     write_config(cfg, model)
     ollama_models(cfg, assume_yes, model)
     voice_models(cfg, assume_yes)

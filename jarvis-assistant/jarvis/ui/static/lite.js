@@ -154,23 +154,33 @@
   }
   // model + agent selectors
   function option(value, text) { var o = el("option"); o.value = value; o.textContent = text; return o; }
+  var modelMeta = {};
   function loadModels() {
     getJSON("/api/models").then(function (m) {
-      if (!m) return;
-      var list = (m.models && m.models.length) ? m.models : (m.current ? [m.current] : []);
-      modelSel.textContent = "";
-      list.forEach(function (name) { modelSel.appendChild(option(name, name)); });
+      if (!m || !m.models) return;
+      modelSel.textContent = ""; modelMeta = {};
+      m.models.forEach(function (mod) {
+        modelMeta[mod.id] = mod;
+        var txt = mod.label + " · " + mod.approx_size + (mod.available ? "" : " · not installed");
+        var o = option(mod.id, txt);
+        o.title = (mod.context || "") + (mod.note ? " — " + mod.note : "");
+        modelSel.appendChild(o);
+      });
       if (m.current) modelSel.value = m.current;
-      if (!list.length) modelSel.appendChild(option("", "no models"));
     });
   }
   modelSel.onchange = function () {
-    var name = modelSel.value;
-    post("/api/model", { model: name }).then(function (r) {
+    var id = modelSel.value, mod = modelMeta[id] || {};
+    post("/api/model", { model: id }).then(function (r) {
       return r && r.json ? r.json().catch(function () { return null; }) : null;
     }).then(function (j) {
-      if (j && j.ok) activity("◎", "Model switched to " + name + ".");
-      else activity("⚠", "Could not switch model (is it installed?).", true);
+      if (j && j.ok) {
+        activity("◎", "Model switched to " + (mod.label || id) + ".");
+        if (mod.available === false)
+          activity("⚠", "That model isn't installed yet — run:  ollama pull " + id, true);
+      } else {
+        activity("⚠", "Could not switch — only the three approved models are allowed.", true);
+      }
     });
   };
   function loadAgents() {

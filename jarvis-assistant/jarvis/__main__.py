@@ -29,7 +29,11 @@ def _cfg(args, lenient: bool = False):
     for problem in cfg.problems:
         print(f"[config] {problem}")
     if getattr(args, "model", None):
-        cfg.set("llm.model", args.model)
+        from .models import is_approved
+        if is_approved(args.model):
+            cfg.set("llm.model", args.model)
+        else:
+            print(f"[model] {args.model} is not an approved model; keeping {cfg.get('llm.model')}")
     return cfg
 
 

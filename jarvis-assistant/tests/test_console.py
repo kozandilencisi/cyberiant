@@ -38,9 +38,11 @@ def test_quit_returns_false():
 
 def test_model_switch_updates_config():
     con, jv = _console()
-    # Ollama is unreachable in the test, so has_model() raises and we optimistically accept.
-    con._command("/model some-model:latest")
-    assert jv.cfg.get("llm.model") == "some-model:latest"
+    # Only the three approved models may be selected; an unapproved one is refused.
+    con._command("/model dolphin3:8b")
+    assert jv.cfg.get("llm.model") == "dolphin3:8b"
+    con._command("/model some-model:latest")              # not approved -> ignored
+    assert jv.cfg.get("llm.model") == "dolphin3:8b"
 
 
 def test_agents_command_lists_hermes_roster(capsys):

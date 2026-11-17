@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .models import DEFAULT_MODEL as _DEFAULT_MODEL   # the approved default chat model
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # pragma: no cover - guarded by pyproject's requires-python
@@ -20,10 +22,10 @@ else:  # pragma: no cover - guarded by pyproject's requires-python
 DEFAULTS: dict[str, Any] = {
     "llm": {
         "host": "http://127.0.0.1:11434",
-        # Chosen for a 6 GB GTX 1660 Ti: fits fully in VRAM with room for
-        # context, supports tools + vision. See docs/MODEL_SELECTION.md.
-        "model": "qwen3.5:4b",
-        "embed_model": "nomic-embed-text",
+        # The default chat model. Only the three approved models in jarvis/models.py may be
+        # used; the browser selector switches between them. See docs/MODEL_SELECTION.md.
+        "model": _DEFAULT_MODEL,
+        "embed_model": "nomic-embed-text",   # embeddings only (infra), not a selectable chat model
         "num_ctx": 8192,
         "temperature": 0.5,
         "think": False,           # reasoning traces are too slow for voice
