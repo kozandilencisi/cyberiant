@@ -2,6 +2,35 @@
 
 All notable changes. Dates are ISO-8601. This project follows semantic versioning.
 
+## [2.5.0] — 2026-11-18 — Educational learning library
+
+### Added
+- **Educational learning library** — the curated external-resource set grows from 4 to **19**
+  free, reputable, text-rich sources: OWASP guides/standards (WSTG, ASVS, API Top 10, Top 10,
+  MASTG, Cheat Sheets), broad references (PayloadsAllTheThings, HackTricks, h4cker, pentest-book,
+  Book of Secret Knowledge, CTF Field Guide), real disclosed-report indexes (HackerOne reports,
+  bug-bounty write-ups), and URL-rich curated link lists (awesome-security/hacking/pentest and
+  the defensive awesome-blueteam / awesome-incident-response). Each is tagged with a domain and,
+  where it is a link list, a `links` flag.
+- **Bulk "learn the whole library"** — `cyberiant knowledge library` indexes every resource's
+  text at once (resilient: one unreachable repo is recorded and the rest still run), and
+  `cyberiant knowledge harvest all` additionally fetches the many external educational **pages**
+  the link-lists reference. New `resources.pull_library()` / `harvest_library()`; CLI gains the
+  `library` action, `harvest all`, and `--max-files`.
+- **Self-growing knowledge base** — the opt-in 24/7 research loop now pulls **one rotating
+  library resource per N cycles** (`research.library_every`, default 3; `research.library_max_files`,
+  default 40), so the knowledge base keeps expanding from the internet over time, gently, with no
+  single huge fetch. Surfaced in `research` status and the cycle notice.
+
+### Unchanged (the honesty & safety contract)
+- Text only, never executed; `github.com` HTTPS repos only for pulls; external fetches are
+  SSRF-guarded. Everything is stored at **community trust** — retrieval only, **never** used for
+  model training. Paywalled/blocked/unreachable pages are **recorded** (`harvest-skipped.json`,
+  tagged with the referencing resource), never counted as read; `library` writes a per-resource
+  report to `library-pull.json`.
+- Offline test suite grows by 5 (`tests/test_library.py`): registry sanity, bulk-pull resilience,
+  link-list-only URL harvesting, and the blocked-is-recorded guarantee. 216 passing, ruff clean.
+
 ## [2.4.0] — 2026-11-17 — Renamed to Cyberiant
 
 ### Changed

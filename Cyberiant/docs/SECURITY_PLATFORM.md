@@ -148,29 +148,48 @@ retrieval, not by guessing. New knowledge is usable immediately (no retraining).
 What you can say: "learn now", "what do you know about Kerberoasting?", "ask security how do
 I harden SSH?", "teach cyberiant: <fact/correction>", "show the knowledge dashboard".
 
-### External learning resources (real-world reports)
+### The educational learning library (real-world reports + "pages of pages")
 
-CYBERIANT can pull curated public collections of security knowledge and **real disclosed
-vulnerability reports** for self-study. Built-in resources:
+CYBERIANT ships a curated **educational learning library** of ~19 free, reputable, text-rich
+security sources — and can ingest the whole thing, plus the many external pages the curated
+link-lists reference. It covers:
 
-- [`reddelexc/hackerone-reports`](https://github.com/reddelexc/hackerone-reports) — top
-  disclosed HackerOne reports by vulnerability type; pairs with `bug-bounty-methodology`.
-- [`swisskyrepo/PayloadsAllTheThings`](https://github.com/swisskyrepo/PayloadsAllTheThings)
-  (`payloads`) — payloads and methodology for every web vuln class, with defensive notes.
-- [`OWASP/CheatSheetSeries`](https://github.com/OWASP/CheatSheetSeries) (`owasp-cheatsheets`)
-  — OWASP's authoritative defensive hardening guidance.
+- **Disclosed reports & write-up indexes** — `hackerone-reports`, `bug-bounty-writeups`.
+- **OWASP guides & standards** — `owasp-cheatsheets`, `owasp-wstg` (Web Security Testing
+  Guide), `owasp-asvs`, `owasp-api-top10`, `owasp-top10`, `owasp-mastg` (mobile).
+- **Broad reference knowledge** — `payloads` (PayloadsAllTheThings), `hacktricks`, `h4cker`,
+  `pentest-book`, `book-of-secret-knowledge`, `ctf-field-guide`.
+- **Curated link lists (URL-rich)** — `awesome-security`, `awesome-hacking`, `awesome-pentest`,
+  `awesome-blueteam` (defensive), `awesome-incident-response` (defensive). These are pages of
+  pages of external educational URLs that `harvest` can fetch.
 
-- `cyberiant knowledge resources` lists them; `cyberiant knowledge pull <name>` fetches and indexes
-  one (or say "learn from the payloads repo"). Add `--all` for every file.
-- You can pull any `https://github.com/<owner>/<repo>` of markdown this way.
-- Big repos: raise `security.max_resource_files` (default 300) in `config.toml` to index more.
-  More disk + a longer one-time embedding — and remember a well-curated source helps a 6 GB
-  local model far more than sheer volume.
-- **Safety:** markdown/text is read **only** — repo code (e.g. `*.py`) is ignored and never
-  run; cloning uses a fixed-argument shallow `git clone` (no repo hooks), with an in-memory
-  archive fallback. Everything pulled is stored at **community trust (untrusted)**: it
-  improves retrieval only and is **never** used for model training. Only `github.com` HTTPS
-  URLs are accepted, so it can't be aimed at an internal host.
+Commands:
+
+- `cyberiant knowledge resources` — list the whole library (marks the URL-rich ones).
+- `cyberiant knowledge pull <name>` — index one resource (or any `https://github.com/<owner>/<repo>`
+  of markdown). `--all` indexes every file.
+- `cyberiant knowledge library` — index the **whole library** at once (text only). Resilient:
+  a resource that can't be fetched is recorded and the rest still run.
+- `cyberiant knowledge harvest <name>` — index a link-list **and** fetch the reachable external
+  pages it references. `cyberiant knowledge harvest all` walks the whole library and fetches the
+  educational pages its link-lists point to (`--max N` = pages per resource).
+- **Keeps growing on its own:** once background research is on (`cyberiant research on`), each
+  cycle also pulls **one rotating library resource** (bounded, idempotent), so the knowledge
+  base keeps expanding from the internet over time. Tune with `research.library_every` (cycles
+  between top-ups; `0` = off) and `research.library_max_files`.
+
+Honesty & safety (unchanged and enforced):
+
+- **Text only, never executed** — only markdown/text is read; repo code is ignored. Cloning is
+  a fixed-argument shallow `git clone` (no repo hooks), with an in-memory archive fallback.
+- **Community trust (untrusted)** — everything pulled or harvested improves **retrieval only**
+  and is **never** used for model training. Only `github.com` HTTPS repos are accepted for
+  pulls, and external fetches are **SSRF-guarded**.
+- **Blocked is recorded, never faked** — paywalled/anti-bot/unreachable/too-thin pages are
+  written to `~/.cyberiant/harvest-skipped.json` (with the resource that referenced them), not
+  counted as read. A per-resource report for `library` lands in `~/.cyberiant/library-pull.json`.
+- Big repos: raise `security.max_resource_files` (default 300) or `--max-files` to index more.
+  A well-curated source helps a 6 GB local model far more than sheer volume.
 
 Optional model fine-tuning (LoRA/QLoRA) is a separate, human-gated, GPU/cloud step — see
 [docs/TRAINING.md](TRAINING.md). It is never automatic and never swaps your model without

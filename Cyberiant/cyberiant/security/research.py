@@ -35,6 +35,7 @@ class ResearchScheduler:
         self._objs = None
         self._lock = threading.Lock()
         self._next_due = 0.0
+        self._cycle_n = 0                        # drives the rotating educational-library top-up
         self.last: dict | None = None
         self.running = False
 
@@ -63,6 +64,7 @@ class ResearchScheduler:
         try:
             from .learn import learn_cycle
             from .seed import seed_knowledge
+            self._cycle_n += 1
             kb, threat, intel = self._objects()
             seeded = 0
             if kb.stats()["chunks"] == 0:       # first ever: load the curated pack too
@@ -70,12 +72,18 @@ class ResearchScheduler:
             res = learn_cycle(kb, threat, intel,
                               max_cves=int(self.cfg.get("research.max_cves", 15)))
             res["seeded"] = seeded
+            lib = self._library_topup(kb)       # rotate in one educational resource over time
+            if lib:
+                res["library"] = lib
             res["when"] = time.strftime("%Y-%m-%d %H:%M")
             self.last = res
+            lib_note = ""
+            if lib and lib.get("added"):
+                lib_note = f" Library: +{lib['added']} from {lib['resource']}."
             self.bus.emit("notice", text=(
                 f"Research: {res.get('new_intel_items', 0)} new items, "
                 f"{res.get('cves_indexed', 0)} CVEs indexed; "
-                f"knowledge base {res.get('knowledge_chunks', 0)} passages."))
+                f"knowledge base {res.get('knowledge_chunks', 0)} passages.{lib_note}"))
             log.info("research cycle: %s", res)
             return res
         except Exception as exc:
@@ -85,6 +93,33 @@ class ResearchScheduler:
         finally:
             with self._lock:
                 self.running = False
+
+    # ------------------------------------------------------------------ library top-up
+    def _library_topup(self, kb) -> dict | None:
+        """Every Nth research cycle, pull ONE rotating resource from the curated educational
+        library into the knowledge base (text only, community trust, idempotent, bounded). This
+        is how the knowledge base keeps growing from the internet over time, gently, without a
+        single huge fetch. Controlled by ``research.library_every`` (0 = off) and
+        ``research.library_enabled``; research is itself opt-in, so this only runs once the user
+        has turned background research on. Failures are logged, never faked."""
+        every = int(self.cfg.get("research.library_every", 3) or 0)
+        if every <= 0 or not self.cfg.get("research.library_enabled", True):
+            return None
+        n = self._cycle_n
+        if n <= 0 or n % every != 0:            # keep the first (seeding) cycle light
+            return None
+        try:
+            from .resources import library_names, pull_resource
+            names = library_names()
+            if not names:
+                return None
+            name = names[((n // every) - 1) % len(names)]
+            cap = int(self.cfg.get("research.library_max_files", 40) or 40)
+            r = pull_resource(kb, name, max_files=cap)
+            return {"resource": name, "added": r["added"], "files": r["files_indexed"]}
+        except Exception as exc:                 # one unreachable repo must not break the cycle
+            log.info("library top-up skipped: %s", exc)
+            return {"error": str(exc)[:120]}
 
     # ------------------------------------------------------------------ scheduling
     def _schedule_next(self) -> None:
@@ -120,8 +155,12 @@ class ResearchScheduler:
         nxt = None
         if self._thread and self._thread.is_alive() and enabled:
             nxt = max(0, round(self._next_due - time.time()))
+        every = int(self.cfg.get("research.library_every", 3) or 0)
         return {"enabled": enabled,
                 "interval_hours": self.cfg.get("research.interval_hours", 6),
                 "running_now": self.running,
                 "next_cycle_in_seconds": nxt,
+                "library_rotation": (f"1 resource every {every} cycles"
+                                     if every > 0 and self.cfg.get("research.library_enabled", True)
+                                     else "off"),
                 "last_cycle": self.last}

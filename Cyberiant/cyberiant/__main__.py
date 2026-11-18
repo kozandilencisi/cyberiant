@@ -129,16 +129,21 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("mode", nargs="?", choices=["show", "safe", "careful", "balanced"],
                     default="show", help="default: show the current mode")
     kn = sub.add_parser("knowledge", help="the cybersecurity knowledge base (RAG)")
-    kn.add_argument("action", nargs="?", choices=["seed", "stats", "resources", "pull", "harvest"],
+    kn.add_argument("action", nargs="?",
+                    choices=["seed", "stats", "resources", "pull", "harvest", "library"],
                     default="stats",
-                    help="seed = bundled curated refs; stats = size; resources = list learning "
-                         "resources; pull <name> = index a resource; harvest <name> = index it AND "
-                         "fetch the reachable external write-up URLs it links to")
-    kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'/'harvest'")
-    kn.add_argument("--all", action="store_true", help="with pull: index every doc, not just the "
-                    "high-value subset")
+                    help="seed = bundled curated refs; stats = size; resources = list the learning "
+                         "library; pull <name> = index one resource; library = index the WHOLE "
+                         "educational library; harvest <name|all> = index it AND fetch the external "
+                         "educational URLs it links to (harvest all = the whole library)")
+    kn.add_argument("name", nargs="?", help="resource name/URL for 'pull'/'harvest' "
+                    "(use 'all' with harvest to walk the whole library)")
+    kn.add_argument("--all", action="store_true", help="with pull/library: index every doc, not "
+                    "just each resource's high-value subset")
     kn.add_argument("--max", type=int, default=30, dest="max_urls",
-                    help="with harvest: how many external URLs to fetch (default 30)")
+                    help="external URLs to fetch — per resource with 'harvest all' (default 30)")
+    kn.add_argument("--max-files", type=int, default=0, dest="max_files",
+                    help="with library/pull: per-resource file cap (0 = sensible default)")
     rs = sub.add_parser("research", help="continuous security research (refresh feeds + CVEs)")
     rs.add_argument("action", nargs="?", choices=["status", "on", "off", "now"], default="status",
                     help="on/off = enable/disable the background loop; now = run one cycle")
@@ -410,21 +415,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "knowledge" and args.action == "harvest":
         if not args.name:
-            print('Usage: cyberiant knowledge harvest <name|github-url> [--max N]')
+            print('Usage: cyberiant knowledge harvest <name|github-url|all> [--max N]')
             return 2
         import json as _json
 
         from .app import build
-        from .security.resources import harvest_resource
         cfg = _cfg(args)
         cfg.ensure_dirs()
         jv = build(cfg, log=lambda s: print(s, file=sys.stderr))
         import cyberiant.tools.security as S
         kb = S._kb(jv.executor.ctx)
+        capped = max(1, min(int(args.max_urls), 100))   # cap external fetches per resource/run
+        bulk = args.name.strip().lower() in ("all", "library", "everything", "*")
         try:
-            capped = max(1, min(int(args.max_urls), 100))   # cap external fetches per run
-            res = harvest_resource(jv.executor.ctx, kb, args.name, max_urls=capped,
-                                   progress=lambda s: print(s))
+            if bulk:
+                from .security.resources import harvest_library
+                per_res = capped if args.max_urls != 30 else 15   # gentler default in bulk mode
+                res = harvest_library(jv.executor.ctx, kb, max_urls_per=per_res,
+                                      progress=lambda s: print(s))
+            else:
+                from .security.resources import harvest_resource
+                res = harvest_resource(jv.executor.ctx, kb, args.name, max_urls=capped,
+                                       progress=lambda s: print(s))
         except (ValueError, RuntimeError) as exc:
             print(f"Could not harvest: {exc}")
             return 1
@@ -433,13 +445,26 @@ def main(argv: list[str] | None = None) -> int:
             review.write_text(_json.dumps(res.get("skipped", []), indent=2), encoding="utf-8")
         except OSError:
             review = None
-        print(f"\nIndexed the write-up index + fetched {res['fetched']} of {res['attempted']} "
-              f"reachable URLs ({res['available_urls']} external URLs total, "
-              f"{res['skipped_count']} skipped/unreachable). Added {res['added']} passages; "
-              f"knowledge base now {res['knowledge_chunks']}.")
+        if bulk:
+            print(f"\nLibrary harvest: indexed {res['resources_indexed']}/{res['resources_total']} "
+                  f"resources ({res['resources_failed']} unavailable), +{res['index_added']} text "
+                  f"passages. Fetched {res['urls_fetched']} of {res['external_urls_seen']} external "
+                  f"educational URLs (+{res['url_passages_added']} passages, {res['skipped_count']} "
+                  f"skipped/unreachable). Knowledge base now {res['knowledge_chunks']} passages.")
+            fails = [p for p in res["per_resource"] if p["status"] == "failed"]
+            if fails:
+                print("Unavailable (recorded, not faked):")
+                for f in fails:
+                    print(f"  - {f['resource']}: {f['error']}")
+        else:
+            print(f"\nIndexed the write-up index + fetched {res['fetched']} of {res['attempted']} "
+                  f"reachable URLs ({res['available_urls']} external URLs total, "
+                  f"{res['skipped_count']} skipped/unreachable). Added {res['added']} passages; "
+                  f"knowledge base now {res['knowledge_chunks']}.")
         if review:
             print(f"Skipped/unreachable URLs recorded for review: {review}")
-        print("Everything fetched is untrusted community-trust material (retrieval only).")
+        print("Everything fetched is untrusted community-trust material (retrieval only, "
+              "never model training).")
         jv.agent.drain(10)
         return 0
     if cmd == "knowledge":
@@ -462,11 +487,20 @@ def main(argv: list[str] | None = None) -> int:
                   "Ask things with: cyberiant ask \"ask security how do I prevent SSRF?\"")
         elif args.action == "resources":
             from .security.resources import list_resources
-            print("External security learning resources (pull with: cyberiant knowledge pull <name>):\n")
-            for name, meta in list_resources().items():
-                print(f"  {name}\n      {meta['title']}\n      {meta['url']}\n      {meta['note']}")
+            res = list_resources()
+            links = sum(1 for m in res.values() if m.get("links"))
+            print(f"Educational learning library — {len(res)} resources ({links} are link-lists "
+                  "rich in external URLs).\n"
+                  "  one resource:   cyberiant knowledge pull <name>\n"
+                  "  whole library:  cyberiant knowledge library\n"
+                  "  + linked pages: cyberiant knowledge harvest all\n")
+            for name, meta in res.items():
+                tag = "  [url-rich]" if meta.get("links") else ""
+                dom = f"  ({meta['domain']})" if meta.get("domain") else ""
+                print(f"  {name}{dom}{tag}\n      {meta['title']}\n      {meta['url']}\n"
+                      f"      {meta['note']}")
             print("\nPulled content is untrusted (community trust): it improves retrieval only, "
-                  "never model training.")
+                  "never model training. Blocked/paywalled pages are recorded, never faked.")
         elif args.action == "pull":
             from .security.resources import pull_resource
             if not args.name:
@@ -483,6 +517,29 @@ def main(argv: list[str] | None = None) -> int:
                   f"({res['added']} new passages, {res['skipped']} already present) as "
                   f"untrusted community-trust learning material. Knowledge base now holds "
                   f"{res['knowledge_chunks']} passages.\nRetrieval only — never used for training.")
+        elif args.action == "library":
+            from .security.resources import pull_library
+            mf = int(args.max_files) or 80     # gentle per-resource default to bound embedding
+            print("Indexing the whole educational library (text only, community trust). This "
+                  "fetches many repositories from github.com — give it a few minutes.\n")
+            res = pull_library(kb, all_files=args.all, max_files=mf, progress=lambda s: print(s))
+            print(f"\nIndexed {res['resources_indexed']}/{res['resources_total']} educational "
+                  f"resources ({res['resources_failed']} unavailable): {res['files_indexed']} docs, "
+                  f"{res['added']} new passages ({res['skipped']} already present). Knowledge base "
+                  f"now {res['knowledge_chunks']} passages ({res['verified']} verified).")
+            if res["failed"]:
+                print("Unavailable (recorded, not faked — needs git + github.com access):")
+                for f in res["failed"]:
+                    print(f"  - {f['resource']}: {f['error']}")
+            import json as _json
+            report = cfg.home / "library-pull.json"
+            try:
+                report.write_text(_json.dumps(res["per_resource"], indent=2), encoding="utf-8")
+                print(f"Per-resource report: {report}")
+            except OSError:
+                pass
+            print("All retrieval-only, community trust — never used for model training. For the "
+                  "linked external pages too, run:  cyberiant knowledge harvest all")
         else:
             st = kb.stats()
             print(f"Knowledge base: {st['chunks']} passages, {st['verified']} verified, "
