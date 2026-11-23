@@ -1,0 +1,29 @@
+# Python virtualenv & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build / packaging artifacts
+*.egg-info/
+build/
+dist/
+*.egg
+
+# Logs & local data
+*.log
+
+# The data brain lives in ~/.cyberiant (outside this repo) by design;
+# the bulk archive lives in A:\CYBERIANT\CYBERSECURITY_ARCHIVE. Neither is
+# committed here — code and knowledge are deliberately separate.
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
