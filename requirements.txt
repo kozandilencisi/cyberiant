@@ -1,0 +1,14 @@
+# CYBERIANT — lean, torch-free dependency set (embeddings come from Ollama).
+numpy
+httpx
+typer>=0.12
+rich
+networkx
+pypdf
+beautifulsoup4
+lxml
+python-docx
+tomli-w
+feedparser
+python-dateutil
+sqlite-vec

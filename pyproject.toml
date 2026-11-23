@@ -1,0 +1,20 @@
+[project]
+name = "cyberiant"
+version = "0.1.0"
+description = "Local, persistent cybersecurity intelligence brain"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy", "httpx", "typer>=0.12", "rich", "networkx", "pypdf",
+    "beautifulsoup4", "lxml", "python-docx", "tomli-w", "feedparser",
+    "python-dateutil", "sqlite-vec",
+]
+
+[project.scripts]
+cyberiant = "cyberiant.cli:app"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cyberiant"]
