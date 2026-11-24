@@ -19,6 +19,7 @@ HOME = _home()
 DB_DIR = HOME / "db"
 DB_PATH = DB_DIR / "cyberiant.db"        # structured records + FTS5 + sqlite-vec vectors
 GRAPH_PATH = DB_DIR / "graph.json"       # NetworkX node-link knowledge graph
+EMBED_CACHE_PATH = DB_DIR / "embed_cache.db"  # content-addressed embedding cache (separate file)
 INTEL_CACHE = HOME / "intel-cache"       # raw fetched advisories (NVD JSON, etc.)
 TRAINING_DIR = HOME / "training"         # verified datasets for optional fine-tuning
 LOGS_DIR = HOME / "logs"

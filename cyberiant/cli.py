@@ -126,12 +126,7 @@ def doctor() -> None:
         console.print(f"  [red]FAIL[/]    database: {e}")
 
 
-@app.command()
-def learn(
-    path: str = typer.Argument(..., help="File or folder to ingest."),
-    category: str = typer.Option(None, "--category", "-c", help="php|mysql|kali|network|linux|vuln|general"),
-    verified: bool = typer.Option(False, "--verified", help="Mark as verified (higher confidence)."),
-) -> None:
+def _learn_file(path: str, category: str = None, verified: bool = False) -> None:
     """Ingest a document (or folder) into the brain: chunk, embed, store."""
     from pathlib import Path
     from . import ingest
@@ -203,7 +198,8 @@ def ask(
     )
     user = f"REFERENCE KNOWLEDGE:\n{context or '(none retrieved)'}\n\nQUESTION: {question}"
     with console.status("thinking…"):
-        out = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}], max_tokens=2000)
+        out = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                       max_tokens=llm.effort_max_tokens())
     answer = (out["content"] or "").strip()
     console.print(answer if answer else "(no answer)", markup=False)
     if sources and hits:
@@ -338,9 +334,7 @@ def investigations(limit: int = typer.Option(20, "-n")) -> None:
     console.print(t)
 
 
-@app.command()
-def memory(query: str = typer.Argument(..., help="semantic search over documents + investigations"),
-           k: int = typer.Option(6, "-k")) -> None:
+def _memory_retrieve(query: str, k: int = 6) -> None:
     """Search the brain's memory (documents, CVEs, investigations)."""
     from . import retrieval
     db.init_db()
@@ -490,8 +484,7 @@ def train(action: str = typer.Argument("assess", help="assess | export")) -> Non
         console.print(f"[yellow]unknown action:[/] {action}  (assess | export)")
 
 
-@app.command()
-def brain() -> None:
+def _brain_overview() -> None:
     """One-screen overview of the whole brain."""
     from . import graph as G
     from . import learning
@@ -797,6 +790,772 @@ def archive_backup() -> None:
             w.writerows(rows)
     console.print(f"[green]Exported[/] {len(rows)} catalogue rows to {meta}")
     console.print("(The full brain DB is backed up separately with: [bold]cyberiant backup[/])")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BRAIN — memory overview, audit, consolidation, optimisation, relationships.
+# ─────────────────────────────────────────────────────────────────────────────
+brain_app = typer.Typer(no_args_is_help=True, help="Inspect, audit, consolidate and optimise the memory brain.")
+app.add_typer(brain_app, name="brain")
+
+
+@brain_app.command("status")
+def brain_status() -> None:
+    """One-screen overview of the whole brain (all memory layers)."""
+    _brain_overview()
+    from . import memory_ext
+    m = memory_ext.stats()
+    console.print(f"Procedural: {m['procedures']}   Working-mem: {m['working_memory']}   "
+                  f"History: {m['knowledge_history']}   Benchmarks: {m['benchmark_runs']}   "
+                  f"Consolidations: {m['consolidations']}")
+
+
+@brain_app.command("audit")
+def brain_audit() -> None:
+    """Integrity + security audit of the brain."""
+    audit()
+
+
+@brain_app.command("consolidate")
+def brain_consolidate() -> None:
+    """Merge duplicate knowledge (preserving every source) + flag contradictions. Backs up first."""
+    from . import memory_ext
+    console.print("[bold]Consolidating[/] memory (backup first)…")
+    r = memory_ext.consolidate()
+    console.print(f"  backup: {escape(str(r['backup']))}")
+    console.print(f"  merged groups: {r['merged_groups']}   rows removed: {r['rows_removed']}   "
+                  f"contradictions flagged: {r['contradictions_flagged']}")
+
+
+@brain_app.command("optimise")
+def brain_optimise() -> None:
+    """VACUUM + ANALYZE the database (maintenance)."""
+    from . import memory_ext
+    r = memory_ext.optimise()
+    console.print(f"[green]optimised[/] — vacuum={r['vacuumed']} analyze={r['analyzed']}")
+
+
+@brain_app.command("verify")
+def brain_verify() -> None:
+    """Show knowledge verification/quality breakdown."""
+    db.init_db()
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT COALESCE(verification_status,'unverified') v, COUNT(*) c "
+                            "FROM knowledge GROUP BY v ORDER BY c DESC").fetchall()
+    finally:
+        conn.close()
+    t = Table("Verification status", "Count")
+    for r in rows:
+        t.add_row(escape(r["v"]), str(r["c"]))
+    console.print(t)
+    console.print("Scheme: unverified < source-supported/archived < cross-referenced < lab-validated; "
+                  "plus historical, disputed. Unverified is never auto-promoted to fact.")
+
+
+@brain_app.command("relationships")
+def brain_relationships(node: str = typer.Argument("", help="Optional node to expand (CVE, product, repo, topic).")) -> None:
+    """Explore the knowledge graph (stats, or a node's neighbours)."""
+    from . import graph as G
+    if node:
+        nb = G.neighbors(node)
+        if not nb:
+            console.print(f"[yellow]node not found:[/] {escape(node)}")
+            return
+        console.print(f"[bold]{escape(nb['node'])}[/] ({nb['kind']})")
+        for e in nb["out"]:
+            console.print(f"  → [{e['rel']}] {escape(e['name'])} ({e['kind']})")
+        for e in nb["in"]:
+            console.print(f"  ← [{e['rel']}] {escape(e['name'])} ({e['kind']})")
+    else:
+        s = G.stats()
+        console.print(f"[bold]graph[/]: {s['nodes']} nodes, {s['edges']} edges")
+        console.print("by kind: " + ", ".join(f"{k}={v}" for k, v in s["kinds"].items()))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# MEMORY — retrieve / inspect / export / backup / history.
+# ─────────────────────────────────────────────────────────────────────────────
+memory_app = typer.Typer(no_args_is_help=True, help="Query and manage the persistent memory.")
+app.add_typer(memory_app, name="memory")
+
+
+@memory_app.command("retrieve")
+def memory_retrieve(query: str = typer.Argument(...), k: int = typer.Option(6, "-k")) -> None:
+    """Semantic + keyword retrieval over all memory."""
+    _memory_retrieve(query, k)
+
+
+@memory_app.command("inspect")
+def memory_inspect() -> None:
+    """Cross-layer memory inventory."""
+    from . import graph as G
+    from . import memory_ext
+    db.init_db()
+    s = db.stats()
+    m = memory_ext.stats()
+    gs = G.stats()
+    t = Table("Memory layer", "Records")
+    t.add_row("Semantic (knowledge+vectors)", str(s["knowledge"]))
+    t.add_row("Episodic (investigations)", str(s["investigations"]))
+    t.add_row("Procedural (procedures)", str(m["procedures"]))
+    t.add_row("Relational (graph nodes/edges)", f"{gs['nodes']}/{gs['edges']}")
+    t.add_row("Feedback", str(s["feedback"]))
+    t.add_row("Working memory", str(m["working_memory"]))
+    t.add_row("Knowledge history (versions)", str(m["knowledge_history"]))
+    t.add_row("CVEs", str(s["cve"]))
+    console.print(t)
+
+
+@memory_app.command("export")
+def memory_export(out: str = typer.Option("", "--out", help="Output JSON path (default: ~/.cyberiant/export).")) -> None:
+    """Export knowledge + procedures to JSON (model-independent, portable)."""
+    import json as _json
+    from .paths import HOME
+    db.init_db()
+    conn = db.connect()
+    try:
+        know = [dict(r) for r in conn.execute("SELECT id,title,content,category,source_ref,"
+                "confidence,verification_status,created FROM knowledge")]
+        procs = [dict(r) for r in conn.execute("SELECT * FROM procedures")] if \
+            conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='procedures'").fetchone() else []
+    finally:
+        conn.close()
+    dest = __import__("pathlib").Path(out) if out else (HOME / "export")
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "knowledge.json").write_text(_json.dumps(know, indent=2), encoding="utf-8")
+    (dest / "procedures.json").write_text(_json.dumps(procs, indent=2), encoding="utf-8")
+    console.print(f"[green]exported[/] {len(know)} knowledge + {len(procs)} procedures to {dest}")
+
+
+@memory_app.command("backup")
+def memory_backup() -> None:
+    """Back up the whole brain (same as `cyberiant backup`)."""
+    backup()
+
+
+@memory_app.command("history")
+def memory_history(knowledge_id: int = typer.Argument(..., help="knowledge row id")) -> None:
+    """Show the version history of a knowledge record."""
+    from . import memory_ext
+    h = memory_ext.history(knowledge_id)
+    if not h:
+        console.print("[yellow]no history for that record (never corrected/overwritten).[/]")
+        return
+    for v in h:
+        console.print(f"  {v['changed_at']}  ({escape(v['reason'] or '')})  "
+                      f"[{escape(v['old_verification'] or '')}] {escape(v['snippet'] or '')}…")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PROCEDURE — procedural (how-to) memory.
+# ─────────────────────────────────────────────────────────────────────────────
+procedure_app = typer.Typer(no_args_is_help=True, help="Reusable how-to methodologies (procedural memory).")
+app.add_typer(procedure_app, name="procedure")
+
+
+@procedure_app.command("seed")
+def procedure_seed() -> None:
+    """Seed the core security methodologies."""
+    from . import memory_ext
+    n = memory_ext.seed_procedures()
+    console.print(f"[green]seeded[/] {n} new procedure(s).")
+
+
+@procedure_app.command("list")
+def procedure_list(category: str = typer.Argument("", help="optional category filter")) -> None:
+    """List stored procedures."""
+    from . import memory_ext
+    rows = memory_ext.list_procedures(category or None)
+    if not rows:
+        console.print("[yellow]no procedures (run: cyberiant procedure seed)[/]")
+        return
+    t = Table("Name", "Category", "When to use")
+    for r in rows:
+        t.add_row(escape(r["name"]), escape(r["category"] or ""), escape((r["when_to_use"] or "")[:60]))
+    console.print(t)
+
+
+@procedure_app.command("show")
+def procedure_show(name: str = typer.Argument(...)) -> None:
+    """Show a procedure's full steps."""
+    from . import memory_ext
+    p = memory_ext.get_procedure(name)
+    if not p:
+        console.print(f"[yellow]not found:[/] {escape(name)}")
+        return
+    console.print(f"[bold]{escape(p['name'])}[/]  ({escape(p['category'] or '')})")
+    console.print(f"When: {escape(p['when_to_use'] or '')}")
+    console.print(f"Tools: {escape(p['tools'] or '')}")
+    console.print(f"Prerequisites: {escape(p['prerequisites'] or '')}")
+    console.print("Steps:\n" + escape(p["steps"] or ""))
+
+
+@procedure_app.command("add")
+def procedure_add(
+    name: str = typer.Argument(...),
+    category: str = typer.Option("general", "--category"),
+    when: str = typer.Option("", "--when"),
+    steps: str = typer.Option(..., "--steps"),
+    tools: str = typer.Option("", "--tools"),
+) -> None:
+    """Add a procedure (also indexed for retrieval)."""
+    from . import memory_ext
+    r = memory_ext.add_procedure(name, category=category, when_to_use=when, steps=steps, tools=tools)
+    console.print(f"[green]{r['action']}[/] procedure '{escape(name)}'.")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WORKING — temporary active-investigation state (never permanent knowledge).
+# ─────────────────────────────────────────────────────────────────────────────
+working_app = typer.Typer(no_args_is_help=True, help="Temporary working memory for the active investigation.")
+app.add_typer(working_app, name="working")
+
+
+@working_app.command("set")
+def working_set_cmd(
+    objective: str = typer.Option("", "--objective"),
+    finding: str = typer.Option("", "--finding"),
+    step: str = typer.Option("", "--step"),
+    question: str = typer.Option("", "--question"),
+    next_step: str = typer.Option("", "--next"),
+) -> None:
+    """Set objective / append a finding, step, question or next-step."""
+    from . import memory_ext
+    kw = {}
+    if objective:
+        kw["objective"] = objective
+    if finding:
+        kw["findings"] = finding
+    if step:
+        kw["steps"] = step
+    if question:
+        kw["open_questions"] = question
+    if next_step:
+        kw["next_steps"] = next_step
+    if not kw:
+        console.print("[yellow]nothing to set[/] (use --objective/--finding/--step/--question/--next)")
+        return
+    memory_ext.working_set(**kw)
+    console.print("[green]working memory updated[/]")
+
+
+@working_app.command("show")
+def working_show() -> None:
+    """Show the current working memory."""
+    from . import memory_ext
+    st = memory_ext.working_get()
+    console.print(f"[bold]Objective:[/] {escape(st.get('objective') or '(none)')}")
+    for key in ("findings", "steps", "open_questions", "next_steps", "files"):
+        items = st.get(key) or []
+        if items:
+            console.print(f"[bold]{key}:[/]")
+            for it in items:
+                console.print(f"  - {escape(str(it))}")
+
+
+@working_app.command("clear")
+def working_clear_cmd() -> None:
+    """Clear working memory (does NOT touch permanent knowledge)."""
+    from . import memory_ext
+    memory_ext.working_clear()
+    console.print("[green]working memory cleared[/]")
+
+
+@app.command()
+def benchmark(label: str = typer.Option("adhoc", "--label"), k: int = typer.Option(8, "-k")) -> None:
+    """Run the retrieval benchmark and show the score (compare runs over time)."""
+    from . import memory_ext
+    db.init_db()
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings).")
+        raise typer.Exit(1)
+    r = memory_ext.benchmark(label=label, k=k)
+    console.print(f"[bold]benchmark[/] ({label}): {r['passed']}/{r['total']} probes hit  "
+                  f"→ hit-rate [bold]{r['hit_rate']}[/]")
+    hist = memory_ext.benchmark_history(6)
+    if len(hist) > 1:
+        console.print("recent runs: " + ", ".join(f"{h['label']}={h['hit_rate']}" for h in hist))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PAYLOADS — payload-technique intelligence (methodology, detection, defence).
+# ─────────────────────────────────────────────────────────────────────────────
+payloads_app = typer.Typer(no_args_is_help=True, help="Payload-technique intelligence (why it works, detect, defend).")
+app.add_typer(payloads_app, name="payloads")
+
+
+@payloads_app.command("seed")
+def payloads_seed(category: str = typer.Argument("", help="optional category/tech filter")) -> None:
+    """Seed/refresh the curated payload-technique knowledge (embedded + graph-linked)."""
+    from . import payloads
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings).")
+        raise typer.Exit(1)
+    r = payloads.seed(category or None)
+    console.print(f"[green]payloads[/]: added {r['added']}, updated {r['updated']} (of {r['total_in_seed']} in seed).")
+
+
+@payloads_app.command("list")
+def payloads_list(category: str = typer.Argument("", help="vuln category e.g. sqli/xss/php"),
+                  risk: str = typer.Option("", "--risk", help="demo|lab|destructive")) -> None:
+    """List payload techniques."""
+    from . import payloads
+    rows = payloads.list_techniques(category or None, risk or None)
+    if not rows:
+        console.print("[yellow]no techniques (run: cyberiant payloads seed)[/]")
+        return
+    t = Table("Risk", "Category", "Technique", "Technology")
+    colour = {"demo": "green", "lab": "yellow", "destructive": "red"}
+    for r in rows:
+        rc = r["risk_class"] or "demo"
+        t.add_row(f"[{colour.get(rc,'white')}]{rc}[/]", escape(r["vuln_category"] or ""),
+                  escape(r["name"]), escape((r["technology"] or "")[:28]))
+    console.print(t)
+
+
+@payloads_app.command("show")
+def payloads_show(name: str = typer.Argument(...)) -> None:
+    """Show a payload technique's full 13-field record."""
+    from . import payloads
+    p = payloads.get_technique(name)
+    if not p:
+        console.print(f"[yellow]not found:[/] {escape(name)}")
+        return
+    t = Table(show_header=False, title=f"{p['name']}  [{p['risk_class']}]")
+    for k in ["vuln_category", "technology", "input_context", "explanation", "conditions",
+              "lab_demo", "example", "expected_behaviour", "failure_reasons", "detection",
+              "countermeasures", "cves", "refs"]:
+        v = p.get(k)
+        if v:
+            t.add_row(k, escape(str(v)))
+    console.print(t)
+
+
+@payloads_app.command("search")
+def payloads_search(query: str = typer.Argument(...)) -> None:
+    """Semantic search over payload intelligence (via the brain)."""
+    from . import retrieval
+    hits = [h for h in retrieval.search(query, k=8) if (h["category"] or "").startswith("payload")]
+    if not hits:
+        console.print("[yellow]no payload matches (seed first, or broaden the query).[/]")
+        return
+    for h in hits[:6]:
+        console.print(f"[cyan]{h['score']}[/] {escape(h['title'])}")
+        console.print("   " + escape(" ".join(h["content"][:180].split())) + "…")
+
+
+@payloads_app.command("stats")
+def payloads_stats() -> None:
+    """Payload-intelligence counts by category and risk."""
+    from . import payloads
+    s = payloads.stats()
+    console.print(f"[bold]payload techniques:[/] {s['total']}")
+    console.print("by category: " + ", ".join(f"{k}={v}" for k, v in s["by_category"].items()))
+    console.print("by risk: " + ", ".join(f"{k}={v}" for k, v in s["by_risk"].items()))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LEARN — acquire knowledge into the brain (files, payloads, github, cve, …).
+# ─────────────────────────────────────────────────────────────────────────────
+learn_app = typer.Typer(no_args_is_help=True, help="Acquire knowledge into the brain.")
+app.add_typer(learn_app, name="learn")
+
+
+@learn_app.command("file")
+def learn_file(
+    path: str = typer.Argument(..., help="File or folder to ingest."),
+    category: str = typer.Option(None, "--category", "-c"),
+    verified: bool = typer.Option(False, "--verified"),
+) -> None:
+    """Ingest a document or folder (chunk, embed, store)."""
+    _learn_file(path, category, verified)
+
+
+@learn_app.command("payloads")
+def learn_payloads(category: str = typer.Argument("", help="optional filter e.g. sqli/php")) -> None:
+    """Learn the payload-technique intelligence."""
+    payloads_seed(category)
+
+
+@learn_app.command("php")
+def learn_php() -> None:
+    """Learn PHP-specific payload/security intelligence."""
+    payloads_seed("php")
+
+
+@learn_app.command("mysql")
+def learn_mysql() -> None:
+    """Learn MySQL-specific payload/security intelligence."""
+    payloads_seed("mysql")
+
+
+@learn_app.command("cve")
+def learn_cve() -> None:
+    """Pull recent CVEs into the brain (NVD/CISA, via the learning cycle)."""
+    from . import learning
+    console.print("[bold]learning CVEs[/] (NVD recent + CISA KEV)…")
+    r = learning.run_cycle()
+    console.print(f"  {escape(str(r))}")
+
+
+@learn_app.command("github")
+def learn_github() -> None:
+    """Discover + catalogue cybersecurity repos (archive scan; catalogue only)."""
+    from . import archive
+    res = archive.discover()
+    archive.seed_priority()
+    console.print(f"[green]github[/]: {res['new']} new, {res['updated']} updated repos catalogued.")
+
+
+@learn_app.command("x")
+def learn_x() -> None:
+    """X/Twitter research (requires API credentials)."""
+    import os
+    if not (os.environ.get("X_BEARER_TOKEN") or os.environ.get("TWITTER_BEARER_TOKEN")):
+        console.print("[yellow]X ingestion needs an API key.[/] The X API is paid/credential-gated and its "
+                      "terms forbid scraping. Set X_BEARER_TOKEN to enable this (pipeline is scaffolded, "
+                      "fetching is disabled without it).")
+        raise typer.Exit(1)
+    console.print("[yellow]X fetch not yet implemented in this build[/] (token present; ingestion pipeline pending).")
+
+
+@app.command()
+def deepsearch(
+    topic: str = typer.Argument(..., help="research objective, e.g. 'SQL injection'"),
+    depth: int = typer.Option(-1, "--depth", help="recursion depth (-1 = config default)"),
+    synthesize: bool = typer.Option(False, "--synthesize", help="add a local-model narrative (slower)"),
+) -> None:
+    """Multi-stage research: gather memory + NVD + GitHub, cross-reference, save to memory, report."""
+    from . import deepsearch as DS
+    db.init_db()
+    console.print(f"[bold]DeepSearch[/] — researching: {escape(topic)} … (read-only, multi-source)")
+    r = DS.research_topic(topic, depth=None if depth < 0 else depth, synthesize=synthesize)
+    c = r["counts"]
+    console.print(f"gathered {c['total']} findings (memory {c['memory']}, NVD {c['vuln_db']}, "
+                  f"GitHub {c['github']}, arXiv {c.get('academic', 0)}) · {r['ops_used']} source-ops")
+    if r["cross_referenced"]:
+        console.print("cross-referenced: " + ", ".join(
+            f"{escape(x['concept'])}({'+'.join(x['source_classes'])})" for x in r["cross_referenced"][:6]))
+    if r["sub_topics"]:
+        console.print("recursed into: " + ", ".join(escape(s) for s in r["sub_topics"]))
+    console.print(f"saved → knowledge id {r['saved_knowledge_id']} ({'cross-referenced' if r['cross_referenced'] else 'source-supported'})")
+    console.print(f"report: {escape(str(r['report_path']))}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SOURCES — authoritative security research feeds (P7 source expansion).
+# ─────────────────────────────────────────────────────────────────────────────
+sources_app = typer.Typer(no_args_is_help=True, help="Authoritative security sources (RSS/Atom + arXiv).")
+app.add_typer(sources_app, name="sources")
+
+
+@sources_app.command("list")
+def sources_list() -> None:
+    """List the registered research sources."""
+    from . import sources as S
+    t = Table("Source", "Class", "Credibility", "Category")
+    for s in S.list_sources():
+        t.add_row(escape(s["name"]), s["source_class"], s["credibility"], s["category"])
+    console.print(t)
+
+
+@sources_app.command("fetch")
+def sources_fetch(name: str = typer.Argument(..., help="source name (see `sources list`)"),
+                  limit: int = typer.Option(12, "--limit")) -> None:
+    """Fetch + ingest one source into the brain."""
+    from . import sources as S
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings).")
+        raise typer.Exit(1)
+    r = S.fetch_and_ingest(name, limit)
+    if r.get("error"):
+        console.print(f"[yellow]{escape(r['error'])}[/]")
+    console.print(f"[green]{escape(name)}[/]: fetched {r['fetched']}, added {r.get('added',0)}, "
+                  f"skipped {r.get('skipped',0)}")
+
+
+@sources_app.command("fetch-all")
+def sources_fetch_all(limit: int = typer.Option(10, "--limit")) -> None:
+    """Fetch + ingest ALL registered sources."""
+    from . import config
+    from . import sources as S
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings).")
+        raise typer.Exit(1)
+    only = list(config.get("sources.enabled", []) or [])
+    console.print("[bold]Fetching sources[/] (public feeds only)…")
+    r = S.fetch_all(limit, only=only or None)
+    for n, v in r["per_source"].items():
+        tag = f"[red]{v['error']}[/]" if v.get("error") else f"+{v['added']} (fetched {v['fetched']}, dup {v['skipped']})"
+        console.print(f"  {escape(n):22} {tag}")
+    console.print(f"[bold]Total[/]: {r['added']} new entries from {r['sources']} sources.")
+
+
+@sources_app.command("arxiv")
+def sources_arxiv(query: str = typer.Argument(..., help="arXiv cs.CR keyword query"),
+                  limit: int = typer.Option(10, "--limit")) -> None:
+    """Fetch + ingest recent arXiv cs.CR papers matching a query."""
+    from . import sources as S
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings).")
+        raise typer.Exit(1)
+    entries = S.fetch_arxiv(query, limit)
+    res = S.ingest_entries(entries)
+    console.print(f"arXiv '{escape(query)}': fetched {len(entries)}, added {res.get('added',0)}, "
+                  f"skipped {res.get('skipped',0)}")
+
+
+@learn_app.command("sources")
+def learn_sources(limit: int = typer.Option(10, "--limit")) -> None:
+    """Pull all authoritative research feeds into the brain."""
+    sources_fetch_all(limit)
+
+
+@app.command()
+def analyze(topic: str = typer.Argument(..., help="a test category, e.g. 'SQL injection' or 'IDOR'")) -> None:
+    """Outcome analysis: why a negative test isn't proof of security + alternative authorised tests (§8)."""
+    from . import analysis
+    db.init_db()
+    r = analysis.analyze(topic)
+    rec = r["record"]
+    if not rec:
+        console.print(f"[yellow]No specific alternative-path record for '{escape(topic)}'.[/] "
+                      "Known: sqli, xss, cmdinj, auth/brute-force, file/LFI, ssrf, access/IDOR.")
+    else:
+        console.print(f"[bold]Outcome analysis — {escape(rec['name'])}[/]")
+        console.print(f"[yellow]{escape(rec['negative_meaning'])}[/]\n")
+        console.print("[bold]Alternative explanations for the negative result:[/]")
+        for x in rec["alternative_explanations"]:
+            console.print(f"  • {escape(x)}")
+        console.print("\n[bold]Alternative AUTHORISED tests:[/]")
+        for x in rec["alternative_tests"]:
+            console.print(f"  • {escape(x)}")
+        console.print(f"\n[bold]Other classes to check:[/] {escape(', '.join(rec['other_classes']))}")
+    if r["related"]:
+        console.print("\n[bold]Related in memory:[/]")
+        for h in r["related"][:4]:
+            console.print(f"  - [{h['category']}] {escape(h['title'][:60])}")
+
+
+@app.command()
+def dashboard() -> None:
+    """Research dashboard — real metrics from the live database (§13; never fabricated)."""
+    from . import graph as G
+    from . import learning, memory_ext
+    db.init_db()
+    conn = db.connect()
+    def q1(sql, *p):
+        try:
+            return conn.execute(sql, p).fetchone()[0]
+        except Exception:
+            return 0
+    s = db.stats()
+    kn_cat = {r[0]: r[1] for r in conn.execute("SELECT category,COUNT(*) FROM knowledge GROUP BY category")}
+    critical = q1("SELECT COUNT(*) FROM cve WHERE upper(severity)='CRITICAL'")
+    latest_cve = q1("SELECT MAX(published) FROM cve")
+    verified = q1("SELECT COUNT(*) FROM knowledge WHERE verification_status='verified'")
+    unverified = q1("SELECT COUNT(*) FROM knowledge WHERE verification_status='unverified'")
+    integrity = "ok"
+    try:
+        integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    except Exception as e:  # noqa: BLE001
+        integrity = str(e)
+    conn.close()
+    try:
+        from . import payloads
+        ptotal = payloads.stats()["total"]
+    except Exception:
+        ptotal = 0
+    try:
+        from . import archive
+        a = archive.catalog_stats()
+    except Exception:
+        a = {"total": 0, "by_status": {}}
+    bench = memory_ext.benchmark_history(1)
+    ls = learning.read_status()
+    try:
+        from . import backup as B
+        bks = B.list_backups()
+        last_backup = bks[-1].name if bks else "none"
+    except Exception:
+        last_backup = "?"
+    g = G.stats()
+
+    def cat(name):
+        return sum(v for k, v in kn_cat.items() if name in k)
+
+    t = Table(show_header=False, title="CYBERIANT research dashboard")
+    t.add_row("CVEs acquired", f"{s['cve']}  (critical: {critical})")
+    t.add_row("Latest CVE published", str(latest_cve or "—"))
+    t.add_row("PHP knowledge", str(cat("php")))
+    t.add_row("MySQL knowledge", str(cat("mysql")))
+    t.add_row("Payload techniques", str(ptotal))
+    t.add_row("Kali tool knowledge", str(cat("kali")))
+    t.add_row("Burp Suite knowledge", str(kn_cat.get("burp", 0)))
+    t.add_row("Outcome-analysis records", str(kn_cat.get("analysis", 0)))
+    t.add_row("Research docs", str(kn_cat.get("research", 0)))
+    t.add_row("GitHub repos catalogued", f"{a.get('total', 0)}  (indexed: {a.get('by_status', {}).get('indexed', 0)})")
+    t.add_row("Total knowledge records", str(s["knowledge"]))
+    t.add_row("Verified / Unverified", f"{verified} / {unverified}")
+    t.add_row("Knowledge-graph relationships", f"{g['edges']} edges, {g['nodes']} nodes")
+    t.add_row("Retrieval accuracy (last benchmark)", f"{bench[0]['hit_rate']} ({bench[0]['run_at']})" if bench else "—")
+    t.add_row("Last research cycle", str(ls.get("last_cycle_at", "never")))
+    t.add_row("Database health", "[green]ok[/]" if integrity == "ok" else f"[red]{escape(str(integrity))}[/]")
+    t.add_row("Last backup", escape(str(last_backup)))
+    console.print(t)
+
+
+@learn_app.command("analysis")
+def learn_analysis() -> None:
+    """Seed outcome-analysis / alternative-path knowledge (§8)."""
+    from . import analysis
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings)."); raise typer.Exit(1)
+    n = analysis.seed()
+    console.print(f"[green]seeded[/] {n} outcome-analysis record(s).")
+
+
+@learn_app.command("intel")
+def learn_intel(category: str = typer.Argument("", help="optional: burp|php|auth|kali")) -> None:
+    """Seed specialist intelligence: Burp, PHP info-disclosure, credential security, Kali tools (§4/§6/§7/§9)."""
+    from . import intel
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings)."); raise typer.Exit(1)
+    r = intel.seed(category or None)
+    console.print(f"[green]intel[/]: added {r['added']}, skipped {r['skipped']} (of {r['total_in_seed']}).")
+
+
+@learn_app.command("burp")
+def learn_burp() -> None:
+    """Seed Burp Suite specialist knowledge (§6)."""
+    learn_intel("burp")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SCENARIO — Red Team lab scenario library (§7).
+# ─────────────────────────────────────────────────────────────────────────────
+scenario_app = typer.Typer(no_args_is_help=True, help="Red Team lab scenario library (owned/authorised labs only).")
+app.add_typer(scenario_app, name="scenario")
+
+
+@scenario_app.command("list")
+def scenario_list(category: str = typer.Argument("", help="optional category filter")) -> None:
+    """List lab scenarios."""
+    from . import scenarios as S
+    rows = S.list_scenarios(category or None)
+    if not rows:
+        console.print("[yellow]no scenarios (run: cyberiant learn scenarios)[/]"); return
+    t = Table("Category", "Scenario", "Objective")
+    for r in rows:
+        t.add_row(escape(r["category"] or ""), escape(r["name"]), escape((r["objective"] or "")[:50]))
+    console.print(t)
+
+
+@scenario_app.command("show")
+def scenario_show(name: str = typer.Argument(...)) -> None:
+    """Show a scenario's full playbook."""
+    from . import scenarios as S
+    s = S.get_scenario(name)
+    if not s:
+        console.print(f"[yellow]not found:[/] {escape(name)}"); return
+    t = Table(show_header=False, title=s["name"])
+    for k in ["category", "environment", "objective", "initial_conditions", "weakness",
+              "methodology", "expected", "tools", "analysis", "remediation", "validation"]:
+        if s.get(k):
+            t.add_row(k, escape(str(s[k])))
+    console.print(t)
+
+
+@learn_app.command("scenarios")
+def learn_scenarios() -> None:
+    """Seed the Red Team lab scenario library (§7)."""
+    from . import scenarios as S
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings)."); raise typer.Exit(1)
+    r = S.seed()
+    console.print(f"[green]scenarios[/]: added {r['added']}, skipped {r['skipped']} (of {r['total_in_seed']}).")
+
+
+@learn_app.command("mitre")
+def learn_mitre() -> None:
+    """Seed MITRE ATT&CK tactics + curated techniques (§1A)."""
+    from . import mitre
+    if not ollama.health():
+        console.print("[red]Ollama not reachable[/] (needed for embeddings)."); raise typer.Exit(1)
+    r = mitre.seed()
+    console.print(f"[green]ATT&CK[/]: added {r['added']}, skipped {r['skipped']} "
+                  f"({r['tactics']} tactics + {r['techniques']} techniques in seed).")
+
+
+@app.command()
+def agent(
+    goal: str = typer.Argument(..., help="what to accomplish on an OWNED / authorised system"),
+    max_steps: int = typer.Option(8, "--max-steps"),
+    auto_safe: bool = typer.Option(False, "--auto-safe", help="auto-run read-only 'safe' steps; still confirm caution/destructive"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="show the first proposed step only; execute nothing"),
+) -> None:
+    """Interactive operator agent: plans from the brain, proposes a command, runs it ONLY on your approval."""
+    from . import agent as AG
+    db.init_db()
+    console.print("[bold red]CYBERIANT agent[/] — confirm-before-execute. "
+                  "Targets MUST be systems you own or are authorised to test.")
+    if not dry_run and not typer.confirm("Confirm every target this session is owned/authorised by you", default=False):
+        console.print("Aborted."); raise typer.Exit(1)
+    context = AG.retrieve_context(goal)
+    history: list = []
+    for step in range(1, max_steps + 1):
+        console.print(f"\n[bold]— step {step}/{max_steps} —[/] (planning on {escape(llm.model())}…)")
+        p = AG.plan(goal, history, context)
+        if p["thought"]:
+            console.print(f"[cyan]plan:[/] {escape(p['thought'])}")
+        if p["done"] or not p["command"]:
+            console.print(f"[green]agent finished.[/] {escape(p['thought'])}"); break
+        rc = {"safe": "green", "caution": "yellow", "destructive": "red"}.get(p["risk"], "yellow")
+        console.print(f"[bold]proposed:[/] [{rc}]{escape(p['command'])}[/]  "
+                      f"(shell={p['shell']}, admin={p['admin']}, risk={p['risk']})")
+        if p["admin"]:
+            console.print("[yellow]note: needs admin — launch CYBERIANT from an elevated terminal for this to work.[/]")
+        destructive = AG.is_destructive(p["command"]) or p["risk"] == "destructive"
+        if dry_run:
+            console.print("[dim](dry-run: nothing executed)[/]"); break
+        if destructive:
+            console.print("[red]⚠ destructive command detected.[/]")
+            if input("   type exactly 'yes i am sure' to run: ").strip().lower() != "yes i am sure":
+                console.print("skipped."); history.append({"command": p["command"], "output": "(skipped destructive)"}); continue
+            run = True
+        elif auto_safe and p["risk"] == "safe":
+            run = True; console.print("[dim](auto-safe: read-only)[/]")
+        else:
+            run = typer.confirm("   run this command?", default=False)
+        if not run:
+            console.print("skipped."); history.append({"command": p["command"], "output": "(user skipped)"}); continue
+        out = AG.execute(p["command"], p["shell"], p["admin"])
+        console.print(f"[dim]{escape(out[:1500])}[/]")
+        history.append({"command": p["command"], "output": out})
+    console.print("\n[bold]agent session ended.[/]")
+
+
+@app.command("effort")
+def effort_cmd(level: str = typer.Argument("", help="low | medium | high  (omit to show current)")) -> None:
+    """Show or set answer effort — depth vs speed (same model, no reload)."""
+    if not level:
+        console.print(f"effort: [bold]{llm.effort()}[/]  (~{llm.effort_max_tokens()} max tokens)   "
+                      "set with: [cyan]cyberiant effort low|medium|high[/]")
+        return
+    lvl = level.lower()
+    if lvl not in llm.EFFORT_TOKENS:
+        console.print("[red]invalid[/] — use: low | medium | high"); raise typer.Exit(1)
+    config.set_values({"llm.effort": lvl})
+    console.print(f"[green]effort -> {lvl}[/]  (~{llm.EFFORT_TOKENS[lvl]} max tokens). "
+                  "low = faster/shorter, high = deeper/longer.")
+
+
+@app.command("console")
+def console_cmd() -> None:
+    """Launch the interactive CYBERIANT console (banner, mode switching, HERMES handoff)."""
+    from . import console as C
+    C.run()
 
 
 def main() -> None:

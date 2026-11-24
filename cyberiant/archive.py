@@ -107,7 +107,10 @@ PRIORITY: list[tuple[str, str, str]] = [
 # Names/descriptions matching these get graded 'E' and flagged for manual review.
 SUSPICIOUS = ["ransomware builder", "ransomware-builder", "stealer", "token grabber",
               "tokengrabber", "rat builder", "botnet", "crypto miner", "cryptominer",
-              "keylogger builder", "silent miner", "credential stealer", "discord stealer"]
+              "keylogger builder", "silent miner", "credential stealer", "discord stealer",
+              # C2 / offensive tooling — catalog for awareness but never auto-clone/execute
+              "cobaltstrike", "cobalt strike", "beacon source", "c2 framework",
+              "shellcode loader", "malware builder", "undetectable payload", "fud "]
 
 CODE_INGEST_EXT = {".md", ".markdown", ".rst", ".txt", ".adoc",
                    ".py", ".php", ".sql", ".sh", ".ps1", ".yaml", ".yml",
@@ -115,8 +118,8 @@ CODE_INGEST_EXT = {".md", ".markdown", ".rst", ".txt", ".adoc",
 SKIP_DIRS = {".git", "node_modules", "vendor", "dist", "build", "out", "target",
              "__pycache__", ".venv", "venv", "env", ".idea", ".vscode",
              "site-packages", "third_party", "bin", "obj"}
-MAX_FILES_PER_REPO = 80
-MAX_TEXT_PER_REPO = 6_000_000  # ~6 MB of text per repo, to keep the brain balanced
+MAX_FILES_PER_REPO = 250
+MAX_TEXT_PER_REPO = 14_000_000  # richer capture for payload/attack-dense repos
 
 
 # ── Paths & structure ────────────────────────────────────────────────────────

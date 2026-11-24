@@ -19,6 +19,8 @@ DEFAULTS: dict[str, Any] = {
         "embed_model": "nomic-embed-text",   # 768-dim, via Ollama; independent of the chat LLM
         "num_ctx": 8192,
         "temperature": 0.3,
+        "effort": "medium",                  # low | medium | high — answer depth vs speed
+        "embed_cache": True,                 # memoise embeddings (content-addressed, own file)
     },
     "research": {
         "enabled": True,
@@ -30,6 +32,14 @@ DEFAULTS: dict[str, Any] = {
         "vector_weight": 0.6,
         "keyword_weight": 0.3,
         "recency_weight": 0.1,
+        # Rerank + graph-expansion layer (all best-effort; disable to get plain RRF).
+        "rerank": True,            # MMR rerank the candidate pool down to a diverse top-k
+        "mmr_lambda": 0.7,         # 1.0 = pure relevance, 0.0 = pure diversity
+        "pool_factor": 6,          # candidate pool = top_k * pool_factor (rerank headroom)
+        "graph_expand": True,      # pull related knowledge via the NetworkX graph
+        "graph_expand_max": 6,     # cap on graph-expanded candidates added per query
+        "graph_boost": 0.2,        # relevance reward for a graph-connected pivot (0 = compete on cosine alone)
+        "graph_min_sim": 0.3,      # a connection must clear this query-cosine floor to be boosted
     },
     "permissions": {
         "auto_approve": "low",
@@ -37,6 +47,19 @@ DEFAULTS: dict[str, Any] = {
     },
     "security": {
         "bind_host": "127.0.0.1",
+    },
+    "sources": {
+        "per_source": 12,        # entries fetched per feed
+        "enabled": [],           # [] = all registered sources; else a name allowlist
+    },
+    "deepsearch": {
+        "include_arxiv": True,   # also query arXiv cs.CR live during deepsearch
+        "max_depth": 1,          # recursion depth for discovered sub-concepts (0 = no recursion)
+        "max_repos": 8,          # GitHub results per stage
+        "max_cves": 8,           # NVD results per stage
+        "max_memory": 6,         # prior-knowledge hits per stage
+        "budget": 12,            # hard cap on total source-gather operations (anti-infinite-loop)
+        "synthesize": False,     # add an LLM narrative (slow on the local model); report is structured either way
     },
     "archive": {
         # Bulk repository archive. Defaults to A: (650 GB free) rather than the
@@ -63,7 +86,23 @@ def _deep_merge(base: dict, over: dict) -> dict:
     return out
 
 
+_CACHE: dict | None = None
+_CACHE_KEY: tuple | None = None   # (exists, mtime) of config.toml when cached
+
+
 def load() -> dict:
+    # config.get() is called ~a dozen times per retrieval query; without this
+    # cache each call re-stat/open/parse/merged config.toml from disk. Cache the
+    # merged result keyed by the file's mtime, so an external edit (or set_values,
+    # which rewrites the file and thus bumps the mtime) is still picked up.
+    global _CACHE, _CACHE_KEY
+    try:
+        key = (True, CONFIG_PATH.stat().st_mtime) if CONFIG_PATH.exists() else (False, None)
+    except Exception:
+        key = None
+    if _CACHE is not None and key is not None and key == _CACHE_KEY:
+        return _CACHE
+
     cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     if CONFIG_PATH.exists():
         try:
@@ -72,6 +111,9 @@ def load() -> dict:
             cfg = _deep_merge(cfg, user)
         except Exception:
             pass  # a broken config must never crash the tool; fall back to defaults
+
+    if key is not None:
+        _CACHE, _CACHE_KEY = cfg, key
     return cfg
 
 
