@@ -10,7 +10,8 @@ dependencies = [
 ]
 
 [project.scripts]
-cyberiant = "cyberiant.cli:app"
+cyberiant = "cyberiant.console:main_exe"
+cyberiant-console = "cyberiant.console:run"
 
 [build-system]
 requires = ["setuptools>=61"]

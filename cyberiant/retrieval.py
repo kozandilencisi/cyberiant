@@ -1,16 +1,35 @@
 """Hybrid retrieval: semantic (sqlite-vec) + keyword (FTS5 bm25), combined with
-Reciprocal Rank Fusion (RRF).
+Reciprocal Rank Fusion (RRF), then refined by graph expansion + MMR reranking.
 
-RRF fuses by *rank position* in each result list, not raw scores, so it is immune
-to the score-scale mismatch between cosine distance and bm25 (which previously let
-weakly-related items outrank obvious matches). A small source-confidence nudge is
-applied last so verified knowledge edges out unverified on ties.
+Pipeline:
+  1. RRF fuses vector and keyword result lists by *rank position* (immune to the
+     cosine-vs-bm25 score-scale mismatch), with a small source-confidence /
+     feedback nudge so verified, useful knowledge edges out on ties.
+  2. Graph expansion (rerank.expand_ids) adds knowledge reachable through the
+     NetworkX graph — sibling CVEs, related techniques — that pure lexical/vector
+     search misses. These enter at a modest relevance.
+  3. MMR reranking (rerank.mmr) trims the wide candidate pool to a diverse,
+     non-redundant top-k, so near-duplicates don't crowd the context window.
+
+Steps 2–3 are best-effort: any failure falls back to the plain RRF top-k, so
+results are never worse than the pre-rerank build. Both can be disabled via
+config ([retrieval] rerank / graph_expand).
 """
 from __future__ import annotations
 
-from . import config, embeddings, vectorstore
+from . import config, embeddings, rerank, vectorstore
 
 RRF_K = 60  # standard RRF dampening constant
+
+
+def _num(key: str, default, cast):
+    """Read a numeric config value, falling back to the default on a bad (e.g.
+    hand-edited non-numeric) config entry — so a misconfigured config.toml can
+    never make search() raise where it used to return RRF results."""
+    try:
+        return cast(config.get(key, default))
+    except (ValueError, TypeError):
+        return default
 
 
 def _fts_query(q: str) -> str:
@@ -18,11 +37,24 @@ def _fts_query(q: str) -> str:
     return " OR ".join(terms) if terms else '""'
 
 
+def _row_to_hit(rid: int, fused_score: float, row) -> dict:
+    trust = 0.85 + 0.15 * float(row["confidence"] or 0.5)   # gentle: relevance dominates
+    rel = fused_score * trust + 0.003 * float(row["feedback_boost"] or 0)   # feedback learning
+    return {
+        "id": rid, "score": round(rel, 5), "rel": rel,
+        "title": row["title"], "content": row["content"],
+        "category": row["category"], "source": row["source_ref"],
+        "verification": row["verification_status"],
+    }
+
+
 def search(query: str, k: int | None = None) -> list[dict]:
-    k = k or int(config.get("retrieval.top_k", 8))
-    pool = max(k * 4, 24)
+    k = k or _num("retrieval.top_k", 8, int)
+    pool_factor = _num("retrieval.pool_factor", 6, int)
+    pool = max(k * pool_factor, 30)
     conn = vectorstore.vconnect()
     try:
+        qv = None
         vec_ids: list[int] = []
         try:
             qv = embeddings.embed_one(query)
@@ -44,39 +76,121 @@ def search(query: str, k: int | None = None) -> list[dict]:
         if not vec_ids and not kw_ids:
             return []
 
-        vw = float(config.get("retrieval.vector_weight", 0.6))
-        kw = float(config.get("retrieval.keyword_weight", 0.4))
+        vw = _num("retrieval.vector_weight", 0.6, float)
+        kw = _num("retrieval.keyword_weight", 0.4, float)
         fused: dict[int, float] = {}
         for rank, rid in enumerate(vec_ids):
             fused[rid] = fused.get(rid, 0.0) + vw / (RRF_K + rank + 1)
         for rank, rid in enumerate(kw_ids):
             fused[rid] = fused.get(rid, 0.0) + kw / (RRF_K + rank + 1)
 
-        ids = list(fused)
-        qmarks = ",".join("?" * len(ids))
-        meta = {
-            int(r["id"]): r
-            for r in conn.execute(
-                f"SELECT id,title,content,category,source_ref,confidence,verification_status,updated,"
-                f"COALESCE(feedback_boost,0) AS feedback_boost "
-                f"FROM knowledge WHERE id IN ({qmarks})", ids
-            )
-        }
+        def load_meta(ids: list[int]) -> dict[int, object]:
+            if not ids:
+                return {}
+            qmarks = ",".join("?" * len(ids))
+            return {
+                int(r["id"]): r
+                for r in conn.execute(
+                    f"SELECT id,title,content,category,source_ref,confidence,verification_status,updated,"
+                    f"COALESCE(feedback_boost,0) AS feedback_boost "
+                    f"FROM knowledge WHERE id IN ({qmarks})", ids
+                )
+            }
 
-        results: list[dict] = []
+        meta = load_meta(list(fused))
+        candidates: list[dict] = []
         for rid, fs in fused.items():
             row = meta.get(rid)
-            if not row:
-                continue
-            trust = 0.85 + 0.15 * float(row["confidence"] or 0.5)   # gentle: relevance dominates
-            score = fs * trust + 0.003 * float(row["feedback_boost"] or 0)   # feedback learning
-            results.append({
-                "id": rid, "score": round(score, 5),
-                "title": row["title"], "content": row["content"],
-                "category": row["category"], "source": row["source_ref"],
-                "verification": row["verification_status"],
-            })
-        results.sort(key=lambda r: r["score"], reverse=True)
-        return results[:k]
+            if row:
+                candidates.append(_row_to_hit(rid, fs, row))
+
+        if not candidates:
+            return []
+
+        rerank_on = bool(config.get("retrieval.rerank", True)) and qv is not None
+        boost = _num("retrieval.graph_boost", 0.2, float)
+        floor = _num("retrieval.graph_min_sim", 0.3, float)
+
+        # ── graph layer: find knowledge structurally connected to the query's
+        # anchors (sibling CVEs via shared product/CWE, related techniques). Used
+        # BOTH to reward connected items already retrieved AND to add connected
+        # items the direct search missed. Best-effort; empty on any failure.
+        connected: set[int] = set()
+        extra_ids: list[int] = []
+        if bool(config.get("retrieval.graph_expand", True)):
+            try:
+                ordered = sorted(candidates, key=lambda c: c["rel"], reverse=True)
+                anchors = rerank.graph_anchors(ordered)
+                exp_cap = _num("retrieval.graph_expand_max", max(k, 6), int)
+                connected = set(rerank.expand_ids(conn, anchors, set(), exp_cap * 2 + len(candidates)))
+                pool_ids = {c["id"] for c in candidates}
+                extra_ids = [i for i in connected if i not in pool_ids][:exp_cap]
+            except Exception:
+                connected, extra_ids = set(), []
+
+        # Fetch vectors once for the whole pool (direct + expanded); shared by the
+        # expanded-item relevance scoring below AND by MMR.
+        vecs: dict[int, list[float]] = {}
+        if rerank_on or extra_ids:
+            try:
+                vecs = rerank.fetch_vectors(conn, [c["id"] for c in candidates] + extra_ids)
+            except Exception:
+                vecs = {}
+        qcos = rerank.cosines(qv, vecs) if qv else {}
+
+        # Reward direct hits that are structurally connected (the graph "pivot"
+        # signal), so same-product / same-CWE siblings rise above merely
+        # text-similar matches. Bounded multiplier → re-ranks but can't dominate.
+        if connected and boost > 0:
+            for c in candidates:
+                if c["id"] in connected:
+                    c["rel"] *= (1.0 + boost)
+                    c["score"] = round(c["rel"], 5)
+                    c["graph_linked"] = True
+
+        # Add connected items the direct search missed, at a *fair* relevance = their
+        # cosine similarity to the query mapped into the pool's relevance band, with a
+        # floor-gated graph reward so a relevant pivot can earn a slot while a weak
+        # connection stays low.
+        if extra_ids:
+            try:
+                dir_rels = [c["rel"] for c in candidates]
+                lo_rel, hi_rel = min(dir_rels), max(dir_rels)
+                # band is a MULTIPLIER on pos in [0,1]; when all direct scores are
+                # equal it must be 0 so an expanded item ties (never exceeds) them.
+                band = max(0.0, hi_rel - lo_rel)
+                emeta = load_meta(extra_ids)
+                for rid in extra_ids:
+                    row = emeta.get(rid)
+                    if not row:
+                        continue
+                    sim = qcos.get(rid, 0.0)
+                    pos = min(1.0, sim + boost) if sim >= floor else sim
+                    h = _row_to_hit(rid, 0.0, row)
+                    h["rel"] = lo_rel + pos * band
+                    h["score"] = round(h["rel"], 5)
+                    h["expanded"] = True
+                    h["graph_linked"] = True
+                    candidates.append(h)
+            except Exception:
+                pass
+
+        # ── MMR rerank → diverse, non-redundant top-k (best-effort) ──────────
+        if rerank_on:
+            try:
+                lam = _num("retrieval.mmr_lambda", 0.7, float)
+                reranked = rerank.mmr(candidates, qv, vecs, k, lam=lam)
+                if reranked:
+                    for c in reranked:
+                        c.pop("rel", None)
+                    return reranked
+            except Exception:
+                pass
+
+        # ── fallback: plain RRF ordering ────────────────────────────────────
+        candidates.sort(key=lambda c: c["rel"], reverse=True)
+        for c in candidates:
+            c.pop("rel", None)
+        return candidates[:k]
     finally:
         conn.close()

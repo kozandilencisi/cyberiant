@@ -24,6 +24,20 @@ def model() -> str:
     return str(config.get("llm.model", "inkling-2-mini-uncensored"))
 
 
+# Reasoning/answer "effort" — controls answer length & depth (and thus speed) without
+# changing the model. Lower = faster/shorter; higher = deeper/longer.
+EFFORT_TOKENS = {"low": 700, "medium": 1600, "high": 3200}
+
+
+def effort() -> str:
+    e = str(config.get("llm.effort", "medium")).lower()
+    return e if e in EFFORT_TOKENS else "medium"
+
+
+def effort_max_tokens() -> int:
+    return EFFORT_TOKENS[effort()]
+
+
 def _llamacpp_api() -> str:
     return str(config.get("llm.llamacpp_api", "http://127.0.0.1:8080/v1")).rstrip("/")
 
