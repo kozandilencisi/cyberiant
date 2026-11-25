@@ -1,6 +1,11 @@
 """Filesystem layout for the CYBERIANT brain.
 
-The data brain lives in ~/.cyberiant (override with the CYBERIANT_HOME env var).
+Brain location, in priority order:
+  1. the CYBERIANT_HOME env var (explicit override always wins);
+  2. a 'brain' folder shipped next to the install (…/CYBERIANT/app ->
+     …/CYBERIANT/brain) -- so the bare `cyberiant` command finds the real brain
+     even when the env var is missing (stale shells, scripts, scheduled tasks);
+  3. ~/.cyberiant (the original default).
 Code lives in the project folder; data is deliberately separate so the brain
 survives even if the code is reinstalled or moved.
 """
@@ -12,7 +17,16 @@ from pathlib import Path
 
 def _home() -> Path:
     env = os.environ.get("CYBERIANT_HOME")
-    return Path(env).expanduser() if env else Path.home() / ".cyberiant"
+    if env:
+        return Path(env).expanduser()
+    # Deployment fallback: a 'brain' sibling of the installed app directory.
+    try:
+        sibling = Path(__file__).resolve().parents[2] / "brain"
+        if (sibling / "db" / "cyberiant.db").exists() or (sibling / "config.toml").exists():
+            return sibling
+    except Exception:
+        pass
+    return Path.home() / ".cyberiant"
 
 
 HOME = _home()
