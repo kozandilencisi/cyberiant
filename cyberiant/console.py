@@ -47,7 +47,7 @@ HELP = """[bold]Modes[/] (type text to run in the current mode):
   [cyan]/payloads[/]    list payload techniques
   [cyan]/scenario[/]    list red-team lab scenarios
   [cyan]/run <cmd>[/]   run any raw `cyberiant` subcommand
-  [cyan]/effort <lvl>[/] answer depth vs speed: low | medium | high
+  [cyan]/effort[/]      pick answer depth vs speed (menu, or /effort low|medium|high)
   [cyan]/model[/]       show the chat model   [cyan]/help[/]   this help   [cyan]/quit[/]   exit
 """
 
@@ -55,6 +55,32 @@ HELP = """[bold]Modes[/] (type text to run in the current mode):
 def _cyb(*args: str) -> None:
     """Run a cyberiant subcommand in a child process (shares this terminal)."""
     subprocess.run([sys.executable, "-m", "cyberiant", *args])
+
+
+def _effort_picker() -> None:
+    """Interactive selector shown by '/effort' with no argument: pick low/medium/high."""
+    cur = llm.effort()
+    order = ["low", "medium", "high"]
+    hint = {"low": "faster, shorter answers",
+            "medium": "balanced",
+            "high": "deeper, slower answers"}
+    console.print("\n[bold]Answer effort[/] - depth vs speed (same model, no reload):")
+    for i, lvl in enumerate(order, 1):
+        tok = llm.EFFORT_TOKENS[lvl]
+        star = "  [green]<- current[/]" if lvl == cur else ""
+        console.print(f"  [cyan]{i}[/]) [bold]{lvl:<6}[/] [dim]~{tok} max tokens | {hint[lvl]}[/]{star}")
+    try:
+        sel = console.input("[bold green]choose[/] [dim]1-3 or low/medium/high (Enter to cancel):[/] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        console.print("[dim]cancelled.[/]"); return
+    if not sel:
+        console.print(f"[dim]cancelled - effort stays [bold]{cur}[/].[/]"); return
+    picked = {"1": "low", "2": "medium", "3": "high"}.get(sel, sel)
+    if picked not in llm.EFFORT_TOKENS:
+        console.print(f"[yellow]'{sel}' is not a valid choice - effort stays {cur}.[/]"); return
+    if picked == cur:
+        console.print(f"[dim]already [bold]{cur}[/] - unchanged.[/]"); return
+    _cyb("effort", picked)
 
 
 def _banner() -> None:
@@ -109,7 +135,9 @@ def run() -> None:
             if cmd in ("dashboard", "status", "model"):
                 _cyb(cmd); continue
             if cmd == "effort":
-                _cyb("effort", *(arg.split() if arg else [])); continue
+                if arg: _cyb("effort", *arg.split())
+                else: _effort_picker()
+                continue
             if cmd == "payloads":
                 _cyb("payloads", "list"); continue
             if cmd == "scenario":
