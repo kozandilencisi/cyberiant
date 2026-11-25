@@ -31,6 +31,7 @@ Both serve the OpenAI-compatible API on `http://127.0.0.1:8080`. Only one fits t
 |-----|-------|---------------|-------|-----|
 | `inkling` | Inkling-2-Mini-Uncensored (26B MoE) | `start-inkling.cmd` | ~9 tok/s | 64K |
 | `qwen-coder` | Qwen2.5-Coder-7B (abliterated) | `start-qwen-coder.cmd` | ~16–18 tok/s | 16K |
+| `mini` | Qwen2.5-3B (abliterated) | `start-qwen-mini.cmd` | ~40–60 tok/s | 16K |
 
 Switch with `cyberiant models use <key>` or `/models` in the console. It writes the
 chosen launch script path to `active-model.txt`, updates config, and frees :8080 so
@@ -64,13 +65,14 @@ logon
 - `cyberiant status` — brain + model health.
 - `cyberiant models` / `cyberiant models use <key>` — list / switch chat model.
 - `cyberiant effort [low|medium|high]` — answer depth vs speed.
-- Console commands: `/settings` (model + effort + health in one panel), `/models`, `/effort`, `/ask`, `/agent`, `/deepsearch`, `/search`, `/hermes`, `/status`, `/help`.
+- Console commands (no argument opens a menu): `/settings` (control center: model + effort + mode + health), `/model`, `/effort`, `/mode`, `/ask`, `/agent`, `/deepsearch`, `/search`, `/hermes`, `/status`, `/help`, `/exit`.
 
 ## Deployed file locations (the copies in this folder)
 
 | deploy/ copy | deployed to |
 |--------------|-------------|
 | `start-qwen-coder.cmd` | `A:\CYBERIANT\scripts\start-qwen-coder.cmd` |
+| `start-qwen-mini.cmd` | `A:\CYBERIANT\scripts\start-qwen-mini.cmd` |
 | `start-inkling.cmd` | `A:\CyberAnalyst\scripts\start-inkling.cmd` |
 | `inkling-supervisor.ps1` | `A:\CyberAnalyst\scripts\inkling-supervisor.ps1` |
 | `inkling-hidden.vbs` | `A:\CyberAnalyst\scripts\inkling-hidden.vbs` |

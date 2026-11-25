@@ -595,7 +595,10 @@ def models_cmd(
         console.print(f"[dim]already on [bold]{profiles[key]['label']}[/].[/]"); return
 
     prof = profiles[key]
-    if "qwen" in key and not Path(prof["launch"]).exists():
+    mf = prof.get("model_file")
+    if mf and not Path(mf).exists():
+        console.print(f"[red]model file not present yet:[/] {Path(mf).name}  (still downloading?)"); raise typer.Exit(1)
+    if not Path(prof["launch"]).exists():
         console.print(f"[red]launch script missing:[/] {prof['launch']}"); raise typer.Exit(1)
     # 1) point the supervisor at the chosen launch script
     try:
