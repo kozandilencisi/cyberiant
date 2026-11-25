@@ -556,6 +556,67 @@ def model(
         console.print(f"[yellow]unknown action:[/] {action}  (use)")
 
 
+@app.command("models")
+def models_cmd(
+    action: str = typer.Argument("", help="omit to list; 'use' to switch"),
+    key: str = typer.Argument("", help="profile key (e.g. inkling | qwen-coder)"),
+) -> None:
+    """List chat-model profiles or switch the active one (reloads the model, ~15-40s)."""
+    import time, subprocess
+    import httpx
+    from pathlib import Path
+    profiles = llm.MODEL_PROFILES
+    active = llm.model_profile()
+
+    if action in ("", "list", "show"):
+        console.print("[bold]Chat models[/] [dim](one GPU-resident at a time; switching reloads)[/]:")
+        for k, p in profiles.items():
+            mark = "  [green]<- active[/]" if k == active else ""
+            console.print(f"  [cyan]{k:<11}[/] [bold]{p['label']}[/]  [dim]{p['size']} | {p['speed']} | {p['ctx']} ctx[/]{mark}")
+            console.print(f"              [dim]{p['note']}[/]")
+        console.print("[dim]switch with: [cyan]cyberiant models use <key>[/][/]")
+        return
+
+    if action != "use":
+        console.print(f"[yellow]unknown action:[/] {action}  (use)"); raise typer.Exit(1)
+    if key not in profiles:
+        console.print(f"[red]unknown model:[/] {key}   choices: {', '.join(profiles)}"); raise typer.Exit(1)
+    if key == active:
+        console.print(f"[dim]already on [bold]{profiles[key]['label']}[/].[/]"); return
+
+    prof = profiles[key]
+    if "qwen" in key and not Path(prof["launch"]).exists():
+        console.print(f"[red]launch script missing:[/] {prof['launch']}"); raise typer.Exit(1)
+    # 1) point the supervisor at the chosen launch script
+    try:
+        Path(llm.ACTIVE_MODEL_POINTER).write_text(prof["launch"], encoding="utf-8")
+    except Exception as e:
+        console.print(f"[red]could not write model pointer:[/] {e}"); raise typer.Exit(1)
+    # 2) update config so requests use the right served alias
+    config.set_values({"llm.model_profile": key, "llm.model": prof["alias"]})
+    # 3) free :8080 (NEVER ollama's :11434) so the supervisor relaunches the new model
+    console.print(f"[cyan]switching -> {prof['label']}[/]  [dim]reloading model, ~15-40s…[/]")
+    subprocess.run(["powershell", "-NoProfile", "-Command",
+        "Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | "
+        "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"],
+        capture_output=True)
+    # 4) wait for the new model to answer on :8080
+    api = llm._llamacpp_api()
+    ok = False
+    for _ in range(40):
+        time.sleep(3)
+        try:
+            if httpx.get(api + "/models", timeout=3).status_code == 200:
+                ok = True; break
+        except Exception:
+            pass
+    if ok:
+        console.print(f"[green]active model -> {prof['label']}[/]  [dim]({prof['speed']}, {prof['ctx']} ctx); memory/vectors unchanged.[/]")
+    else:
+        console.print("[yellow]config switched, but the server isn't up yet[/] — it may still be loading "
+                      "(check [cyan]/status[/]), or the supervisor task isn't running.")
+
+
 @app.command()
 def bench(
     query: str = typer.Option("SQL injection in a PHP login form", "--query"),
