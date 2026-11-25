@@ -35,20 +35,24 @@ MODES = {
 
 HELP = """[bold]Modes[/] (type text to run in the current mode):
   [cyan]/ask[/]         security Q&A from the brain
-  [cyan]/agent[/]       operator — proposes commands, runs on your approval
+  [cyan]/agent[/]       operator - proposes commands, runs on your approval
   [cyan]/deepsearch[/]  multi-source research
   [cyan]/search[/]      fast retrieval
 
 [bold]Agents[/]:
-  [cyan]/hermes[/]      hand off to the HERMES general agent (also on Inkling)
+  [cyan]/hermes[/]      hand off to the HERMES general agent
+
+[bold]Settings[/] (tune the brain from one place):
+  [cyan]/settings[/]    model + effort + health in one panel
+  [cyan]/models[/]      pick the chat model (Inkling 26B, or Qwen-Coder 7B = faster)
+  [cyan]/effort[/]      answer depth vs speed: low | medium | high
 
 [bold]Tools[/]:
   [cyan]/dashboard[/]   live metrics        [cyan]/status[/]   brain + model status
   [cyan]/payloads[/]    list payload techniques
   [cyan]/scenario[/]    list red-team lab scenarios
   [cyan]/run <cmd>[/]   run any raw `cyberiant` subcommand
-  [cyan]/effort[/]      pick answer depth vs speed (menu, or /effort low|medium|high)
-  [cyan]/model[/]       show the chat model   [cyan]/help[/]   this help   [cyan]/quit[/]   exit
+  [cyan]/help[/]  this help      [cyan]/quit[/]  exit
 """
 
 
@@ -83,22 +87,74 @@ def _effort_picker() -> None:
     _cyb("effort", picked)
 
 
+def _models_picker() -> None:
+    """Interactive selector shown by '/models' with no argument: pick the chat model."""
+    profiles = llm.MODEL_PROFILES
+    active = llm.model_profile()
+    keys = list(profiles)
+    console.print("\n[bold]Chat model[/] - one GPU-resident at a time; switching reloads (~15-40s):")
+    for i, k in enumerate(keys, 1):
+        p = profiles[k]
+        star = "  [green]<- active[/]" if k == active else ""
+        console.print(f"  [cyan]{i}[/]) [bold]{p['label']}[/]  [dim]{p['size']} | {p['speed']} | {p['ctx']} ctx[/]{star}")
+        console.print(f"     [dim]{p['note']}[/]")
+    try:
+        sel = console.input(f"[bold green]choose[/] [dim]1-{len(keys)} or a key (Enter to cancel):[/] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        console.print("[dim]cancelled.[/]"); return
+    if not sel:
+        console.print("[dim]cancelled - model unchanged.[/]"); return
+    picked = keys[int(sel) - 1] if (sel.isdigit() and 1 <= int(sel) <= len(keys)) else sel
+    if picked not in profiles:
+        console.print(f"[yellow]'{sel}' is not a valid choice - model unchanged.[/]"); return
+    if picked == active:
+        console.print(f"[dim]already on [bold]{profiles[picked]['label']}[/] - unchanged.[/]"); return
+    _cyb("models", "use", picked)
+
+
+def _settings_panel() -> None:
+    """Consolidated settings: show model + effort + health, then optionally change one."""
+    chat_ok, label = llm.health()
+    emb_ok = ollama.health()
+    prof = llm.profile_info()
+    body = Text.assemble(
+        ("Model    ", "dim"), (f"{prof['label']}\n", "bold cyan"),
+        ("         ", "dim"), (f"{prof['size']} | {prof['speed']} | {prof['ctx']} ctx\n", "dim"),
+        ("Effort   ", "dim"), (f"{llm.effort()} ", "bold"), (f"(~{llm.effort_max_tokens()} max tokens)\n", "dim"),
+        ("Chat     ", "dim"), ("[up] " if chat_ok else "[down] ", "green" if chat_ok else "red"), (f"{label}\n", "dim"),
+        ("Embeds   ", "dim"), ("[up]" if emb_ok else "[down]", "green" if emb_ok else "red"), (" ollama nomic-embed-text", "dim"),
+    )
+    console.print(Panel(body, title="[bold]Settings[/]", border_style="cyan", expand=False))
+    try:
+        sel = console.input("[bold green]change[/] [dim][1] model  [2] effort  (Enter to close):[/] ").strip()
+    except (EOFError, KeyboardInterrupt):
+        console.print(""); return
+    if sel == "1":
+        _models_picker()
+    elif sel == "2":
+        _effort_picker()
+
+
 def _banner() -> None:
     chat_ok, label = llm.health()
     emb_ok = ollama.health()
+    prof = llm.profile_info()
     art = Text(BANNER, style="bold cyan")
     sub = Text.assemble(
         ("  Local Red-Team Intelligence Brain", "bold white"),
         (f"   v{__version__}\n", "dim"),
-        ("  model: ", "dim"), (f"{llm.model()} ", "bold green" if chat_ok else "bold red"),
+        ("  model: ", "dim"), (f"{prof['label']} ", "bold green" if chat_ok else "bold red"),
         ("[up]" if chat_ok else "[down]", "green" if chat_ok else "red"),
-        ("   embeddings: ", "dim"), ("ollama ", "bold"),
+        (f"  {prof['speed']}", "dim"),
+        ("    effort: ", "dim"), (f"{llm.effort()}", "bold"),
+        ("    embeddings: ", "dim"), ("ollama ", "bold"),
         ("[up]" if emb_ok else "[down]", "green" if emb_ok else "red"),
     )
     console.print(art)
     console.print(sub)
-    console.print(Panel("Type [cyan]/help[/] for commands.  Current mode starts at [bold]ask[/].  "
-                        "Everything stays on your machine.", border_style="cyan", expand=False))
+    console.print(Panel("Type [cyan]/help[/] for commands, [cyan]/settings[/] to tune the model & effort.  "
+                        "Starts in [bold]ask[/] mode.  Everything stays on your machine.",
+                        border_style="cyan", expand=False))
 
 
 def run() -> None:
@@ -126,18 +182,27 @@ def run() -> None:
                 else: console.print(f"[yellow]modes:[/] {', '.join(MODES)}")
                 continue
             if cmd == "hermes":
-                console.print("[cyan]handing off to HERMES[/] (type 'exit' in Hermes to return)…")
+                console.print("[cyan]handing off to HERMES[/] (type 'exit' in Hermes to return)...")
                 try:
                     subprocess.run(["hermes"] + (["-z", arg] if arg else []))
                 except FileNotFoundError:
                     console.print("[red]hermes not found on PATH.[/]")
-                console.print("[cyan]…back in CYBERIANT.[/]"); continue
-            if cmd in ("dashboard", "status", "model"):
+                console.print("[cyan]...back in CYBERIANT.[/]"); continue
+            if cmd in ("dashboard", "status"):
                 _cyb(cmd); continue
             if cmd == "effort":
                 if arg: _cyb("effort", *arg.split())
                 else: _effort_picker()
                 continue
+            if cmd in ("models", "model"):
+                if not arg:
+                    _models_picker() if cmd == "models" else _cyb("model")
+                else:
+                    a = arg.split()
+                    _cyb("models", *(a if a[0] == "use" else ["use", a[0]]))
+                continue
+            if cmd in ("settings", "config"):
+                _settings_panel(); continue
             if cmd == "payloads":
                 _cyb("payloads", "list"); continue
             if cmd == "scenario":

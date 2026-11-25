@@ -24,6 +24,46 @@ def model() -> str:
     return str(config.get("llm.model", "inkling-2-mini-uncensored"))
 
 
+# ── Model profiles ──────────────────────────────────────────────────────────
+# Switchable chat backends. Only ONE is GPU-resident at a time (6 GB VRAM) and
+# all serve the same llama.cpp port (:8080), so switching RELOADS the active
+# model. 'launch' is the .cmd the supervisor runs; 'alias' is the served name.
+MODEL_PROFILES: dict[str, dict] = {
+    "inkling": {
+        "label": "Inkling-2-Mini-Uncensored",
+        "alias": "inkling-2-mini-uncensored",
+        "launch": r"A:\CyberAnalyst\scripts\start-inkling.cmd",
+        "size":  "26B MoE Q4_K",
+        "speed": "~9 tok/s (CPU-spill)",
+        "ctx":   "64K",
+        "note":  "deepest reasoning; shared with Hermes long-context",
+    },
+    "qwen-coder": {
+        "label": "Qwen2.5-Coder-7B (abliterated)",
+        "alias": "qwen-coder-7b-abliterated",
+        "launch": r"A:\CYBERIANT\scripts\start-qwen-coder.cmd",
+        "size":  "7B Q4_K_M",
+        "speed": "~16-18 tok/s (full GPU)",
+        "ctx":   "16K",
+        "note":  "fits GPU fully; fast; best for code/exploit analysis",
+    },
+}
+DEFAULT_PROFILE = "inkling"
+# The supervisor reads this file each (re)launch to decide which model to run.
+ACTIVE_MODEL_POINTER = r"A:\CyberAnalyst\scripts\active-model.txt"
+
+
+def model_profile() -> str:
+    """Key of the active model profile (defaults to Inkling)."""
+    p = str(config.get("llm.model_profile", DEFAULT_PROFILE)).lower()
+    return p if p in MODEL_PROFILES else DEFAULT_PROFILE
+
+
+def profile_info(key: str | None = None) -> dict:
+    """Metadata dict for a profile (active one if key is None)."""
+    return MODEL_PROFILES[key or model_profile()]
+
+
 # Reasoning/answer "effort" — controls answer length & depth (and thus speed) without
 # changing the model. Lower = faster/shorter; higher = deeper/longer.
 EFFORT_TOKENS = {"low": 700, "medium": 1600, "high": 3200}
