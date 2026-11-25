@@ -10,6 +10,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
+from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
@@ -33,26 +34,25 @@ MODES = {
     "search":     ("Fast retrieval over the brain.", "search"),
 }
 
-HELP = """[bold]Modes[/] (type text to run in the current mode):
-  [cyan]/ask[/]         security Q&A from the brain
+HELP = """[bold]Modes / agents[/] (type text to run it in the current mode):
+  [cyan]/ask[/]         security Q&A from the brain (model + cited brain)
   [cyan]/agent[/]       operator - proposes commands, runs on your approval
   [cyan]/deepsearch[/]  multi-source research
   [cyan]/search[/]      fast retrieval
-
-[bold]Agents[/]:
   [cyan]/hermes[/]      hand off to the HERMES general agent
 
-[bold]Settings[/] (tune the brain from one place):
-  [cyan]/settings[/]    model + effort + health in one panel
-  [cyan]/models[/]      pick the chat model (Inkling 26B, or Qwen-Coder 7B = faster)
+[bold]Control center[/] (manage everything; no argument = menu):
+  [cyan]/settings[/]    the hub -- model, effort, mode & health in one panel
+  [cyan]/model[/]       switch chat model (Inkling 26B / Qwen 7B / mini 3B)
   [cyan]/effort[/]      answer depth vs speed: low | medium | high
+  [cyan]/mode[/]        switch mode / agent (ask | agent | deepsearch | search)
 
 [bold]Tools[/]:
   [cyan]/dashboard[/]   live metrics        [cyan]/status[/]   brain + model status
   [cyan]/payloads[/]    list payload techniques
   [cyan]/scenario[/]    list red-team lab scenarios
   [cyan]/run <cmd>[/]   run any raw `cyberiant` subcommand
-  [cyan]/help[/]  this help      [cyan]/quit[/]  exit
+  [cyan]/help[/]  this help      [cyan]/quit[/] or [cyan]/exit[/]  leave
 """
 
 
@@ -112,49 +112,89 @@ def _models_picker() -> None:
     _cyb("models", "use", picked)
 
 
-def _settings_panel() -> None:
-    """Consolidated settings: show model + effort + health, then optionally change one."""
+def _mode_picker():
+    """Pick the active query mode / agent. Returns the chosen mode key, or None."""
+    keys = list(MODES)
+    console.print("\n[bold]Mode / agent[/] - how plain text you type is handled:")
+    for i, k in enumerate(keys, 1):
+        console.print(f"  [cyan]{i}[/]) [bold]{k:<11}[/][dim]{MODES[k][0]}[/]")
+    try:
+        sel = console.input(f"[bold green]choose[/] [dim]1-{len(keys)} or a name (Enter to cancel):[/] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return None
+    if not sel:
+        return None
+    if sel.isdigit() and 1 <= int(sel) <= len(keys):
+        return keys[int(sel) - 1]
+    if sel in MODES:
+        return sel
+    console.print("[yellow]invalid choice - mode unchanged.[/]")
+    return None
+
+
+def _settings_panel(mode: str):
+    """Control center: show model / effort / mode / health, then change any one.
+    Returns a new mode if the user switched mode here, else None."""
     chat_ok, label = llm.health()
     emb_ok = ollama.health()
     prof = llm.profile_info()
     body = Text.assemble(
-        ("Model    ", "dim"), (f"{prof['label']}\n", "bold cyan"),
-        ("         ", "dim"), (f"{prof['size']} | {prof['speed']} | {prof['ctx']} ctx\n", "dim"),
-        ("Effort   ", "dim"), (f"{llm.effort()} ", "bold"), (f"(~{llm.effort_max_tokens()} max tokens)\n", "dim"),
-        ("Chat     ", "dim"), ("[up] " if chat_ok else "[down] ", "green" if chat_ok else "red"), (f"{label}\n", "dim"),
-        ("Embeds   ", "dim"), ("[up]" if emb_ok else "[down]", "green" if emb_ok else "red"), (" ollama nomic-embed-text", "dim"),
+        ("  model    ", "dim cyan"), (f"{prof['label']}  ", "bold cyan"),
+        ("[online]\n" if chat_ok else "[offline]\n", "bold green" if chat_ok else "bold red"),
+        ("           ", ""), (f"{prof['size']} | {prof['speed']} | {prof['ctx']} ctx\n", "dim"),
+        ("  effort   ", "dim cyan"), (f"{llm.effort()}  ", "bold"), (f"~{llm.effort_max_tokens()} max tokens\n", "dim"),
+        ("  mode     ", "dim cyan"), (f"{mode}  ", "bold"), (f"{MODES[mode][0]}\n", "dim"),
+        ("  embeds   ", "dim cyan"), ("ollama nomic-embed-text  ", "bold"),
+        ("[online]" if emb_ok else "[offline]", "bold green" if emb_ok else "bold red"),
     )
-    console.print(Panel(body, title="[bold]Settings[/]", border_style="cyan", expand=False))
+    console.print(Panel(body, title="[bold cyan]:: CONTROL CENTER ::[/]", border_style="cyan", expand=False))
     try:
-        sel = console.input("[bold green]change[/] [dim][1] model  [2] effort  (Enter to close):[/] ").strip()
+        sel = console.input("[bold green]manage[/] [dim][1] model   [2] effort   [3] mode   (Enter to close):[/] ").strip()
     except (EOFError, KeyboardInterrupt):
-        console.print(""); return
+        return None
     if sel == "1":
-        _models_picker()
-    elif sel == "2":
-        _effort_picker()
+        _models_picker(); return None
+    if sel == "2":
+        _effort_picker(); return None
+    if sel == "3":
+        return _mode_picker()
+    return None
 
 
 def _banner() -> None:
-    chat_ok, label = llm.health()
+    chat_ok, _label = llm.health()
     emb_ok = ollama.health()
     prof = llm.profile_info()
-    art = Text(BANNER, style="bold cyan")
-    sub = Text.assemble(
-        ("  Local Red-Team Intelligence Brain", "bold white"),
-        (f"   v{__version__}\n", "dim"),
-        ("  model: ", "dim"), (f"{prof['label']} ", "bold green" if chat_ok else "bold red"),
-        ("[up]" if chat_ok else "[down]", "green" if chat_ok else "red"),
-        (f"  {prof['speed']}", "dim"),
-        ("    effort: ", "dim"), (f"{llm.effort()}", "bold"),
-        ("    embeddings: ", "dim"), ("ollama ", "bold"),
-        ("[up]" if emb_ok else "[down]", "green" if emb_ok else "red"),
+    try:
+        from . import paths
+        import sqlite3
+        kn = sqlite3.connect(str(paths.DB_PATH)).execute("select count(*) from knowledge").fetchone()[0]
+        kn_str = f"{kn:,}"
+    except Exception:
+        kn_str = "?"
+    # neon gradient logo (bright at the top, deep at the base)
+    shades = ["bright_cyan", "bright_cyan", "cyan", "cyan", "blue", "blue"]
+    art = Text()
+    for i, line in enumerate(BANNER.strip("\n").splitlines()):
+        art.append(line + "\n", style=f"bold {shades[min(i, len(shades) - 1)]}")
+
+    def on(ok):
+        return ("ONLINE", "bold green") if ok else ("OFFLINE", "bold red")
+
+    hud = Text.assemble(
+        ("  :: ", "magenta"), ("NEURAL THREAT-INTELLIGENCE CORE", "bold magenta"), (" ::", "magenta"),
+        (f"   v{__version__}  // offline // local\n\n", "dim"),
+        ("  MODEL   ", "dim cyan"), (f"{prof['label']}  ", "bold cyan"), on(chat_ok),
+        (f"   {prof['speed']}  |  {prof['ctx']} ctx\n", "dim"),
+        ("  EMBEDS  ", "dim cyan"), ("ollama / nomic-embed-text  ", "bold"), on(emb_ok), ("\n", ""),
+        ("  CORTEX  ", "dim cyan"), (f"{kn_str} knowledge nodes  |  ", "bold"), (f"effort {llm.effort()}", "dim"),
     )
-    console.print(art)
-    console.print(sub)
-    console.print(Panel("Type [cyan]/help[/] for commands, [cyan]/settings[/] to tune the model & effort.  "
-                        "Starts in [bold]ask[/] mode.  Everything stays on your machine.",
-                        border_style="cyan", expand=False))
+    body = Text()
+    body.append(art)
+    body.append("\n")
+    body.append(hud)
+    console.print(Panel(body, box=box.DOUBLE, border_style="bright_cyan", padding=(1, 3), expand=False))
+    console.print("  [cyan]/help[/] [dim]systems    [/][cyan]/settings[/] [dim]control center    [/][cyan]/exit[/] [dim]to leave[/]\n")
 
 
 def run() -> None:
@@ -162,7 +202,7 @@ def run() -> None:
     mode = "ask"
     while True:
         try:
-            raw = console.input(f"\n[bold green]cyberiant[/][dim]([/][bold yellow]{mode}[/][dim])[/][bold green]>[/] ").strip()
+            raw = console.input(f"\n[bold bright_cyan]CYBERIANT[/][dim]//[/][bold magenta]{mode}[/] [bold bright_cyan]>>[/] ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\n[dim]bye.[/]"); return
         if not raw:
@@ -178,8 +218,12 @@ def run() -> None:
             if cmd in MODES:
                 mode = cmd; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]"); continue
             if cmd == "mode":
-                if arg in MODES: mode = arg; console.print(f"[dim]mode -> {mode}[/]")
-                else: console.print(f"[yellow]modes:[/] {', '.join(MODES)}")
+                if arg:
+                    if arg in MODES: mode = arg; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]")
+                    else: console.print(f"[yellow]modes:[/] {', '.join(MODES)}")
+                else:
+                    picked = _mode_picker()
+                    if picked: mode = picked; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]")
                 continue
             if cmd == "hermes":
                 console.print("[cyan]handing off to HERMES[/] (type 'exit' in Hermes to return)...")
@@ -196,13 +240,15 @@ def run() -> None:
                 continue
             if cmd in ("models", "model"):
                 if not arg:
-                    _models_picker() if cmd == "models" else _cyb("model")
+                    _models_picker()
                 else:
                     a = arg.split()
                     _cyb("models", *(a if a[0] == "use" else ["use", a[0]]))
                 continue
-            if cmd in ("settings", "config"):
-                _settings_panel(); continue
+            if cmd in ("settings", "config", "center"):
+                picked = _settings_panel(mode)
+                if picked: mode = picked; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]")
+                continue
             if cmd == "payloads":
                 _cyb("payloads", "list"); continue
             if cmd == "scenario":
