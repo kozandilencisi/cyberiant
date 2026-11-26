@@ -60,7 +60,7 @@ MODEL_PROFILES: dict[str, dict] = {
         "note":  "smallest + fastest; quick Q&A, lighter reasoning",
     },
 }
-DEFAULT_PROFILE = "inkling"
+DEFAULT_PROFILE = "qwen-coder"  # huihui-ai abliterated Qwen2.5-Coder-7B
 # The supervisor reads this file each (re)launch to decide which model to run.
 ACTIVE_MODEL_POINTER = r"A:\CyberAnalyst\scripts\active-model.txt"
 

@@ -50,7 +50,7 @@ logon
  ├─ Scheduled task "Inkling-CyberAnalyst"
  │    -> wscript inkling-hidden.vbs         (hidden; no console window)
  │       -> inkling-supervisor.ps1          (keeps the model up; relaunches on crash/exit)
- │          -> reads active-model.txt        (which model to run; default = Inkling)
+ │          -> reads active-model.txt        (which model to run; default = Qwen-Coder huihui)
  │             -> start-<model>.cmd          (llama-server on :8080; interactive session = GPU)
  ├─ Scheduled task "CYBERIANT-Learning"
  │    -> pythonw -m cyberiant research run   (background learning)
