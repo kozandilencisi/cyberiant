@@ -14,7 +14,7 @@
 #  this loop relaunches it within ~5s (that is the whole point of it).
 # ============================================================================
 $ptr     = "A:\CyberAnalyst\scripts\active-model.txt"
-$default = "A:\CyberAnalyst\scripts\start-inkling.cmd"
+$default = "A:\CYBERIANT\scripts\start-qwen-coder.cmd"
 $sup = "A:\CyberAnalyst\logs\supervisor.log"
 $out = "A:\CyberAnalyst\logs\llama-server.out.log"
 $err = "A:\CyberAnalyst\logs\llama-server.err.log"
