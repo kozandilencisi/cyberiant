@@ -31,6 +31,13 @@ def _init_terminal() -> None:
         try:
             import ctypes
             ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleTitleW("CYBERIANT")  # silent, reliable
+        except Exception:
+            pass
+    else:
+        try:
+            sys.stdout.write("\033]0;CYBERIANT\007")  # OSC title for other terminals
+            sys.stdout.flush()
         except Exception:
             pass
 
@@ -38,13 +45,37 @@ def _init_terminal() -> None:
 _init_terminal()
 console = Console()
 
-BANNER = r"""
-  ____ ___   ___  ___  ____ ___   ___    _  _ ___
- / ___| __\ / _ \| __\|  _ \_ _| / _ \  | \| |_   _|
-| |   | _| | (_) | _| | |_) | | | (_) | | .  | | |
-| |___| |__ \__, | |__ |  _ <| | _\__, | | |\  | | |
- \____|____|  /_/|____||_| \_\___|  /_/  |_| \_| |_|
+BANNER = """\
+ ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██╗ █████╗ ███╗   ██╗████████╗
+██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗██║██╔══██╗████╗  ██║╚══██╔══╝
+██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝██║███████║██╔██╗ ██║   ██║
+██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗██║██╔══██║██║╚██╗██║   ██║
+╚██████╗   ██║   ██████╔╝███████╗██║  ██║██║██║  ██║██║ ╚████║   ██║
+ ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝   ╚═╝
 """
+
+# Neon gradient colour stops (cyan -> azure -> violet -> magenta).
+NEON_STOPS = [(0, 245, 255), (0, 150, 255), (140, 90, 255), (255, 70, 210)]
+
+
+def _grad(lines, stops=NEON_STOPS) -> Text:
+    """Paint a block of text with a smooth horizontal neon gradient."""
+    width = max((len(ln) for ln in lines), default=1)
+    n = len(stops)
+    out = Text()
+    for ln in lines:
+        for i, ch in enumerate(ln):
+            if ch == " ":
+                out.append(" ")
+                continue
+            f = (i / max(width - 1, 1)) * (n - 1)
+            a = int(f); b = min(a + 1, n - 1); t = f - a
+            r = int(stops[a][0] + (stops[b][0] - stops[a][0]) * t)
+            g = int(stops[a][1] + (stops[b][1] - stops[a][1]) * t)
+            bl = int(stops[a][2] + (stops[b][2] - stops[a][2]) * t)
+            out.append(ch, style=f"bold #{r:02x}{g:02x}{bl:02x}")
+        out.append("\n")
+    return out
 
 MODES = {
     "ask":        ("Answer a security question from the brain (RAG + citations).", "ask"),
@@ -82,9 +113,9 @@ def _cyb(*args: str) -> None:
 
 def _pick_table(title: str):
     """A consistently-styled selection table."""
-    t = Table(box=box.SIMPLE_HEAD, border_style="cyan", title=f"[bold bright_cyan]{title}[/]",
-              title_justify="left", padding=(0, 2), expand=False, header_style="dim cyan")
-    t.add_column("#", style="bold cyan", justify="right")
+    t = Table(box=box.SIMPLE_HEAD, border_style="bright_cyan", title=f"[bold bright_magenta]{title}[/]",
+              title_justify="left", padding=(0, 2), expand=False, header_style="bold cyan")
+    t.add_column("#", style="bold yellow", justify="right")
     return t
 
 
@@ -99,7 +130,7 @@ def _effort_picker() -> None:
     t.add_column("profile", style="dim")
     t.add_column("", justify="left")
     for i, lvl in enumerate(order, 1):
-        mark = Text("CURRENT", style="bold green") if lvl == cur else Text("")
+        mark = Text("CURRENT", style="bold bright_green") if lvl == cur else Text("")
         t.add_row(str(i), lvl, str(llm.EFFORT_TOKENS[lvl]), hint[lvl], mark)
     console.print()
     console.print(t)
@@ -130,7 +161,7 @@ def _models_picker() -> None:
     t.add_column("", justify="left")
     for i, k in enumerate(keys, 1):
         p = profiles[k]
-        mark = Text("ACTIVE", style="bold green") if k == active else Text("")
+        mark = Text("ACTIVE", style="bold bright_green") if k == active else Text("")
         t.add_row(str(i), k, p["label"], p["size"], p["speed"], mark)
     console.print()
     console.print(t)
@@ -186,7 +217,7 @@ def _settings_panel(mode: str):
         return b
 
     g = Table.grid(padding=(0, 2))
-    g.add_column(justify="right", style="dim cyan")
+    g.add_column(justify="right", style="bold cyan")
     g.add_column()
     mv = Text(prof["label"], style="bold cyan"); mv.append_text(badge(chat_ok))
     mv.append(f"   {prof['size']} | {prof['speed']} | {prof['ctx']} ctx", style="dim")
@@ -224,11 +255,7 @@ def _banner() -> None:
     except Exception:
         kn_str = "?"
     active = llm.model_profile()
-    # neon gradient logo (bright at the top, deep at the base)
-    shades = ["bright_cyan", "bright_cyan", "cyan", "cyan", "blue", "blue"]
-    logo = Text()
-    for i, line in enumerate(BANNER.strip("\n").splitlines()):
-        logo.append(line + "\n", style=f"bold {shades[min(i, len(shades) - 1)]}")
+    logo = _grad(BANNER.strip("\n").splitlines())
 
     def _badge(ok):
         b = Text("  ")
@@ -236,7 +263,7 @@ def _banner() -> None:
         return b
 
     hud = Table.grid(padding=(0, 2))
-    hud.add_column(justify="right", style="dim cyan")
+    hud.add_column(justify="right", style="bold cyan")
     hud.add_column()
     mv = Text(prof["label"], style="bold cyan"); mv.append_text(_badge(chat_ok))
     mv.append(f"   {prof['speed']}  |  {prof['ctx']} ctx", style="dim")
