@@ -11,12 +11,31 @@ import subprocess
 import sys
 
 from rich import box
-from rich.console import Console
+from rich.console import Console, Group
 from rich.panel import Panel
+from rich.rule import Rule
+from rich.table import Table
 from rich.text import Text
 
 from . import __version__, config, llm, ollama
 
+
+def _init_terminal() -> None:
+    """Force UTF-8 output so the box-drawing / neon UI renders correctly and never
+    crashes on a Windows console whose codepage is cp1252 / cp1254."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        except Exception:
+            pass
+
+
+_init_terminal()
 console = Console()
 
 BANNER = r"""
@@ -61,65 +80,87 @@ def _cyb(*args: str) -> None:
     subprocess.run([sys.executable, "-m", "cyberiant", *args])
 
 
+def _pick_table(title: str):
+    """A consistently-styled selection table."""
+    t = Table(box=box.SIMPLE_HEAD, border_style="cyan", title=f"[bold bright_cyan]{title}[/]",
+              title_justify="left", padding=(0, 2), expand=False, header_style="dim cyan")
+    t.add_column("#", style="bold cyan", justify="right")
+    return t
+
+
 def _effort_picker() -> None:
     """Interactive selector shown by '/effort' with no argument: pick low/medium/high."""
     cur = llm.effort()
     order = ["low", "medium", "high"]
-    hint = {"low": "faster, shorter answers",
-            "medium": "balanced",
-            "high": "deeper, slower answers"}
-    console.print("\n[bold]Answer effort[/] - depth vs speed (same model, no reload):")
+    hint = {"low": "faster, shorter", "medium": "balanced", "high": "deeper, slower"}
+    t = _pick_table(":: ANSWER EFFORT ::")
+    t.add_column("level", style="bold")
+    t.add_column("max tokens", style="dim", justify="right")
+    t.add_column("profile", style="dim")
+    t.add_column("", justify="left")
     for i, lvl in enumerate(order, 1):
-        tok = llm.EFFORT_TOKENS[lvl]
-        star = "  [green]<- current[/]" if lvl == cur else ""
-        console.print(f"  [cyan]{i}[/]) [bold]{lvl:<6}[/] [dim]~{tok} max tokens | {hint[lvl]}[/]{star}")
+        mark = Text("CURRENT", style="bold green") if lvl == cur else Text("")
+        t.add_row(str(i), lvl, str(llm.EFFORT_TOKENS[lvl]), hint[lvl], mark)
+    console.print()
+    console.print(t)
     try:
-        sel = console.input("[bold green]choose[/] [dim]1-3 or low/medium/high (Enter to cancel):[/] ").strip().lower()
+        sel = console.input("[bold green]select[/] [dim]1-3 / low|medium|high (Enter cancels) >[/] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         console.print("[dim]cancelled.[/]"); return
     if not sel:
         console.print(f"[dim]cancelled - effort stays [bold]{cur}[/].[/]"); return
     picked = {"1": "low", "2": "medium", "3": "high"}.get(sel, sel)
     if picked not in llm.EFFORT_TOKENS:
-        console.print(f"[yellow]'{sel}' is not a valid choice - effort stays {cur}.[/]"); return
+        console.print(f"[yellow]'{sel}' is not valid - effort stays {cur}.[/]"); return
     if picked == cur:
-        console.print(f"[dim]already [bold]{cur}[/] - unchanged.[/]"); return
+        console.print(f"[dim]already [bold]{cur}[/].[/]"); return
     _cyb("effort", picked)
 
 
 def _models_picker() -> None:
-    """Interactive selector shown by '/models' with no argument: pick the chat model."""
+    """Interactive selector shown by '/model' with no argument: pick the chat model."""
     profiles = llm.MODEL_PROFILES
     active = llm.model_profile()
     keys = list(profiles)
-    console.print("\n[bold]Chat model[/] - one GPU-resident at a time; switching reloads (~15-40s):")
+    t = _pick_table(":: SELECT MODEL ::")
+    t.add_column("key", style="cyan")
+    t.add_column("model", style="bold")
+    t.add_column("size", style="dim")
+    t.add_column("speed", style="dim")
+    t.add_column("", justify="left")
     for i, k in enumerate(keys, 1):
         p = profiles[k]
-        star = "  [green]<- active[/]" if k == active else ""
-        console.print(f"  [cyan]{i}[/]) [bold]{p['label']}[/]  [dim]{p['size']} | {p['speed']} | {p['ctx']} ctx[/]{star}")
-        console.print(f"     [dim]{p['note']}[/]")
+        mark = Text("ACTIVE", style="bold green") if k == active else Text("")
+        t.add_row(str(i), k, p["label"], p["size"], p["speed"], mark)
+    console.print()
+    console.print(t)
+    console.print("  [dim]one model is GPU-resident at a time; switching reloads (~15-40s)[/]")
     try:
-        sel = console.input(f"[bold green]choose[/] [dim]1-{len(keys)} or a key (Enter to cancel):[/] ").strip().lower()
+        sel = console.input(f"[bold green]select[/] [dim]1-{len(keys)} / key (Enter cancels) >[/] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         console.print("[dim]cancelled.[/]"); return
     if not sel:
         console.print("[dim]cancelled - model unchanged.[/]"); return
     picked = keys[int(sel) - 1] if (sel.isdigit() and 1 <= int(sel) <= len(keys)) else sel
     if picked not in profiles:
-        console.print(f"[yellow]'{sel}' is not a valid choice - model unchanged.[/]"); return
+        console.print(f"[yellow]'{sel}' is not valid - model unchanged.[/]"); return
     if picked == active:
-        console.print(f"[dim]already on [bold]{profiles[picked]['label']}[/] - unchanged.[/]"); return
+        console.print(f"[dim]already on [bold]{profiles[picked]['label']}[/].[/]"); return
     _cyb("models", "use", picked)
 
 
 def _mode_picker():
     """Pick the active query mode / agent. Returns the chosen mode key, or None."""
     keys = list(MODES)
-    console.print("\n[bold]Mode / agent[/] - how plain text you type is handled:")
+    t = _pick_table(":: MODE / AGENT ::")
+    t.add_column("mode", style="bold")
+    t.add_column("does", style="dim")
     for i, k in enumerate(keys, 1):
-        console.print(f"  [cyan]{i}[/]) [bold]{k:<11}[/][dim]{MODES[k][0]}[/]")
+        t.add_row(str(i), k, MODES[k][0])
+    console.print()
+    console.print(t)
     try:
-        sel = console.input(f"[bold green]choose[/] [dim]1-{len(keys)} or a name (Enter to cancel):[/] ").strip().lower()
+        sel = console.input(f"[bold green]select[/] [dim]1-{len(keys)} / name (Enter cancels) >[/] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         return None
     if not sel:
@@ -128,28 +169,38 @@ def _mode_picker():
         return keys[int(sel) - 1]
     if sel in MODES:
         return sel
-    console.print("[yellow]invalid choice - mode unchanged.[/]")
+    console.print("[yellow]invalid - mode unchanged.[/]")
     return None
 
 
 def _settings_panel(mode: str):
     """Control center: show model / effort / mode / health, then change any one.
     Returns a new mode if the user switched mode here, else None."""
-    chat_ok, label = llm.health()
+    chat_ok, _label = llm.health()
     emb_ok = ollama.health()
     prof = llm.profile_info()
-    body = Text.assemble(
-        ("  model    ", "dim cyan"), (f"{prof['label']}  ", "bold cyan"),
-        ("[online]\n" if chat_ok else "[offline]\n", "bold green" if chat_ok else "bold red"),
-        ("           ", ""), (f"{prof['size']} | {prof['speed']} | {prof['ctx']} ctx\n", "dim"),
-        ("  effort   ", "dim cyan"), (f"{llm.effort()}  ", "bold"), (f"~{llm.effort_max_tokens()} max tokens\n", "dim"),
-        ("  mode     ", "dim cyan"), (f"{mode}  ", "bold"), (f"{MODES[mode][0]}\n", "dim"),
-        ("  embeds   ", "dim cyan"), ("ollama nomic-embed-text  ", "bold"),
-        ("[online]" if emb_ok else "[offline]", "bold green" if emb_ok else "bold red"),
-    )
-    console.print(Panel(body, title="[bold cyan]:: CONTROL CENTER ::[/]", border_style="cyan", expand=False))
+
+    def badge(ok):
+        b = Text("  ")
+        b.append("ONLINE" if ok else "OFFLINE", style="bold green" if ok else "bold red")
+        return b
+
+    g = Table.grid(padding=(0, 2))
+    g.add_column(justify="right", style="dim cyan")
+    g.add_column()
+    mv = Text(prof["label"], style="bold cyan"); mv.append_text(badge(chat_ok))
+    mv.append(f"   {prof['size']} | {prof['speed']} | {prof['ctx']} ctx", style="dim")
+    g.add_row("MODEL", mv)
+    g.add_row("EFFORT", Text.assemble((llm.effort(), "bold"), (f"   ~{llm.effort_max_tokens()} max tokens", "dim")))
+    g.add_row("MODE", Text.assemble((mode, "bold"), (f"   {MODES[mode][0]}", "dim")))
+    ev = Text("ollama / nomic-embed-text", style="bold"); ev.append_text(badge(emb_ok))
+    g.add_row("EMBEDS", ev)
+    console.print()
+    console.print(Panel(g, box=box.DOUBLE, border_style="bright_cyan",
+                        title="[bold bright_cyan]:: CONTROL CENTER ::[/]", title_align="left",
+                        padding=(1, 2), expand=False))
     try:
-        sel = console.input("[bold green]manage[/] [dim][1] model   [2] effort   [3] mode   (Enter to close):[/] ").strip()
+        sel = console.input("[bold green]manage[/] [dim][1] model   [2] effort   [3] mode   (Enter closes) >[/] ").strip()
     except (EOFError, KeyboardInterrupt):
         return None
     if sel == "1":
@@ -172,27 +223,38 @@ def _banner() -> None:
         kn_str = f"{kn:,}"
     except Exception:
         kn_str = "?"
+    active = llm.model_profile()
     # neon gradient logo (bright at the top, deep at the base)
     shades = ["bright_cyan", "bright_cyan", "cyan", "cyan", "blue", "blue"]
-    art = Text()
+    logo = Text()
     for i, line in enumerate(BANNER.strip("\n").splitlines()):
-        art.append(line + "\n", style=f"bold {shades[min(i, len(shades) - 1)]}")
+        logo.append(line + "\n", style=f"bold {shades[min(i, len(shades) - 1)]}")
 
-    def on(ok):
-        return ("ONLINE", "bold green") if ok else ("OFFLINE", "bold red")
+    def _badge(ok):
+        b = Text("  ")
+        b.append("ONLINE" if ok else "OFFLINE", style="bold green" if ok else "bold red")
+        return b
 
-    hud = Text.assemble(
-        ("  :: ", "magenta"), ("NEURAL THREAT-INTELLIGENCE CORE", "bold magenta"), (" ::", "magenta"),
-        (f"   v{__version__}  // offline // local\n\n", "dim"),
-        ("  MODEL   ", "dim cyan"), (f"{prof['label']}  ", "bold cyan"), on(chat_ok),
-        (f"   {prof['speed']}  |  {prof['ctx']} ctx\n", "dim"),
-        ("  EMBEDS  ", "dim cyan"), ("ollama / nomic-embed-text  ", "bold"), on(emb_ok), ("\n", ""),
-        ("  CORTEX  ", "dim cyan"), (f"{kn_str} knowledge nodes  |  ", "bold"), (f"effort {llm.effort()}", "dim"),
-    )
-    body = Text()
-    body.append(art)
-    body.append("\n")
-    body.append(hud)
+    hud = Table.grid(padding=(0, 2))
+    hud.add_column(justify="right", style="dim cyan")
+    hud.add_column()
+    mv = Text(prof["label"], style="bold cyan"); mv.append_text(_badge(chat_ok))
+    mv.append(f"   {prof['speed']}  |  {prof['ctx']} ctx", style="dim")
+    hud.add_row("MODEL", mv)
+    ev = Text("ollama / nomic-embed-text", style="bold"); ev.append_text(_badge(emb_ok))
+    hud.add_row("EMBEDS", ev)
+    cv = Text(f"{kn_str} knowledge nodes", style="bold"); cv.append(f"   effort {llm.effort()}", style="dim")
+    hud.add_row("CORTEX", cv)
+    mods = Text()
+    for k in llm.MODEL_PROFILES:
+        sel = (k == active)
+        mods.append("[*] " if sel else "[ ] ", style="bold green" if sel else "dim")
+        mods.append(k + "   ", style="bold cyan" if sel else "dim")
+    mods.append(" switch: /model", style="dim")
+    hud.add_row("MODELS", mods)
+
+    tagline = Text("  :: NEURAL THREAT-INTELLIGENCE CORE ::   offline // local   v" + __version__, style="magenta")
+    body = Group(logo, tagline, Rule(style="dim cyan"), hud)
     console.print(Panel(body, box=box.DOUBLE, border_style="bright_cyan", padding=(1, 3), expand=False))
     console.print("  [cyan]/help[/] [dim]systems    [/][cyan]/settings[/] [dim]control center    [/][cyan]/exit[/] [dim]to leave[/]\n")
 
