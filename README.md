@@ -16,14 +16,14 @@ nothing you ask it ever leaves your machine.
 Paste into **PowerShell** (or CMD) on Windows 10/11:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/OWNER/cyberiant/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/projects-at/cyberiant/main/install.ps1 | iex"
 ```
 
 It downloads the latest release, unpacks it, and runs first-run setup (which
 downloads the AI model + embedding backend). Then launch it from the created
 desktop shortcut or `Start CYBERIANT.bat`.
 
-**Or** grab the `CYBERIANT-Setup` zip from [Releases](https://github.com/OWNER/cyberiant/releases),
+**Or** grab the `CYBERIANT-Setup` zip from [Releases](https://github.com/projects-at/cyberiant/releases),
 unzip it, and double-click **`Install CYBERIANT.bat`** → then **`Start CYBERIANT.bat`**.
 
 ### What you need
