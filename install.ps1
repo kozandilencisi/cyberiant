@@ -3,20 +3,20 @@
   ---------------------------------------
   Run from PowerShell OR cmd:
 
-    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/OWNER/cyberiant/main/install.ps1 | iex"
+    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/projects-at/cyberiant/main/install.ps1 | iex"
 
   It downloads the latest release, unzips it to %LOCALAPPDATA%\CYBERIANT, and
   runs first-run setup (which downloads the AI model + embedding backend).
 
   Override defaults with env vars before running:
-    $env:CYBERIANT_REPO = "OWNER/cyberiant"   # the GitHub repo to pull from
+    $env:CYBERIANT_REPO = "projects-at/cyberiant"   # the GitHub repo to pull from
     $env:CYBERIANT_DIR  = "C:\CYBERIANT"       # where to install
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 
-# --- CHANGE THIS to your GitHub "owner/repo" before publishing -------------
-$Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'OWNER/cyberiant' }
+# --- GitHub "owner/repo" this installer pulls from -------------------------
+$Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'projects-at/cyberiant' }
 $Dest = if ($env:CYBERIANT_DIR)  { $env:CYBERIANT_DIR }  else { Join-Path $env:LOCALAPPDATA 'CYBERIANT' }
 
 function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
