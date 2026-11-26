@@ -11,9 +11,31 @@ final 'content'; callers use 'content'.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import httpx
 
 from . import config, ollama
+
+
+# ── Install-relative path resolution (no hard-coded drives) ──────────────────
+# Model/script locations resolve from the install root (the folder holding app/,
+# models/ and scripts/) or an env override, so the package is portable and leaks
+# no machine-specific paths.
+def _install_root() -> Path:
+    env = os.environ.get("CYBERIANT_ROOT")
+    if env:
+        return Path(env).expanduser()
+    return Path(__file__).resolve().parents[2]
+
+
+def _models_dir() -> Path:
+    return Path(os.environ.get("CYBERIANT_MODELS") or (_install_root() / "models"))
+
+
+def _scripts_dir() -> Path:
+    return Path(os.environ.get("CYBERIANT_SCRIPTS") or (_install_root() / "scripts"))
 
 
 def provider() -> str:
@@ -27,13 +49,19 @@ def model() -> str:
 # ── Model profiles ──────────────────────────────────────────────────────────
 # Switchable chat backends. Only ONE is GPU-resident at a time (6 GB VRAM) and
 # all serve the same llama.cpp port (:8080), so switching RELOADS the active
-# model. 'launch' is the .cmd the supervisor runs; 'alias' is the served name.
+# model. 'alias' is the served name. 'launch'/'model_file' are RESOLVED from the
+# install root below (no hard-coded paths in source). The portable installer
+# (dist.py, serve.py) uses 'filename' (under <install>/models) + 'url' to fetch
+# and run models directly.
 MODEL_PROFILES: dict[str, dict] = {
     "inkling": {
         "label": "Inkling-2-Mini-Uncensored",
         "alias": "inkling-2-mini-uncensored",
-        "launch": r"A:\CyberAnalyst\scripts\start-inkling.cmd",
-        "model_file": r"A:\CyberAnalyst\models\inkling2-mini-uncensored\Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+        "launch_script": "start-inkling.cmd",
+        "filename": "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf",
+        "url": None, "url_mirror": None, "approx_bytes": 16_000_000_000,
+        "distributable": False,          # 16 GB + CPU-spill: excluded from the installer
+        "ctx_tokens": 65536, "gpu_layers": 99,
         "size":  "26B MoE Q4_K",
         "speed": "~9 tok/s (CPU-spill)",
         "ctx":   "64K",
@@ -42,27 +70,49 @@ MODEL_PROFILES: dict[str, dict] = {
     "qwen-coder": {
         "label": "Qwen2.5-Coder-7B (abliterated)",
         "alias": "qwen-coder-7b-abliterated",
-        "launch": r"A:\CYBERIANT\scripts\start-qwen-coder.cmd",
-        "model_file": r"A:\CYBERIANT\models\Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
+        "launch_script": "start-qwen-coder.cmd",
+        "filename": "Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
+        "url": "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-abliterated-Q4_K_M.gguf",
+        "url_mirror": "https://huggingface.co/mradermacher/Qwen2.5-Coder-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-abliterated.Q4_K_M.gguf",
+        "approx_bytes": 4_683_000_000,
+        "distributable": True, "default_download": True,
+        "ctx_tokens": 16384, "gpu_layers": 99,
         "size":  "7B Q4_K_M",
-        "speed": "~16-18 tok/s (full GPU)",
+        "speed": "~16-42 tok/s (full GPU)",
         "ctx":   "16K",
-        "note":  "balanced; best for code / exploit / CVE analysis",
+        "note":  "balanced; best for code / exploit / CVE analysis  [DEFAULT]",
     },
     "mini": {
         "label": "Qwen2.5-3B (abliterated) [mini]",
         "alias": "qwen-mini-3b-abliterated",
-        "launch": r"A:\CYBERIANT\scripts\start-qwen-mini.cmd",
-        "model_file": r"A:\CYBERIANT\models\Qwen2.5-3B-Instruct-abliterated.Q4_K_M.gguf",
+        "launch_script": "start-qwen-mini.cmd",
+        "filename": "Qwen2.5-3B-Instruct-abliterated.Q4_K_M.gguf",
+        "url": "https://huggingface.co/mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-3B-Instruct-abliterated.Q4_K_M.gguf",
+        "url_mirror": None,
+        "approx_bytes": 1_930_000_000,
+        "distributable": True, "default_download": False,
+        "ctx_tokens": 16384, "gpu_layers": 99,
         "size":  "3B Q4_K_M",
-        "speed": "~40-60 tok/s (fastest)",
+        "speed": "~40-85 tok/s (fastest)",
         "ctx":   "16K",
         "note":  "smallest + fastest; quick Q&A, lighter reasoning",
     },
 }
 DEFAULT_PROFILE = "qwen-coder"  # huihui-ai abliterated Qwen2.5-Coder-7B
+
+# Resolve machine-specific paths from the install root at import time (no literal
+# drive paths in source). launch/model_file default to <install>/scripts|models;
+# an existing always-on box that keeps Inkling under a separate root can point at
+# it with CYBERIANT_INKLING_GGUF / CYBERIANT_INKLING_LAUNCH.
+for _key, _prof in MODEL_PROFILES.items():
+    _prof["model_file"] = str(_models_dir() / _prof["filename"])
+    _prof["launch"] = str(_scripts_dir() / _prof["launch_script"])
+_ink = MODEL_PROFILES["inkling"]
+_ink["model_file"] = os.environ.get("CYBERIANT_INKLING_GGUF", _ink["model_file"])
+_ink["launch"] = os.environ.get("CYBERIANT_INKLING_LAUNCH", _ink["launch"])
+
 # The supervisor reads this file each (re)launch to decide which model to run.
-ACTIVE_MODEL_POINTER = r"A:\CyberAnalyst\scripts\active-model.txt"
+ACTIVE_MODEL_POINTER = os.environ.get("CYBERIANT_ACTIVE_MODEL_PTR") or str(_scripts_dir() / "active-model.txt")
 
 
 def model_profile() -> str:

@@ -1,8 +1,8 @@
 """CYBERIANT command-line interface.
 
-Implemented so far: version, init, status, models, doctor.
-Coming in later build stages: learn, search, research, cve, memory, tools,
-investigate, feedback, backup, restore, audit, train.
+The full command surface (ask, search, research, deepsearch, learn, cve, memory,
+archive, payloads, scenario, agent, backup, doctor, models, setup, serve, ...) is
+implemented across the Typer sub-apps registered below.
 """
 from __future__ import annotations
 
@@ -36,6 +36,23 @@ console = Console()
 def version() -> None:
     """Show the CYBERIANT version."""
     console.print(f"CYBERIANT {__version__}")
+
+
+@app.command()
+def setup(
+    yes: bool = typer.Option(False, "--yes", "-y", help="non-interactive: fetch only the default model"),
+    model: list[str] = typer.Option(None, "--model", "-m", help="extra model keys to also download (qwen-coder|mini)"),
+) -> None:
+    """First-run setup: download the default model (+optional extras) and the embedding backend (Ollama)."""
+    from . import dist
+    raise typer.Exit(dist.first_run_setup(assume_yes=yes, extra_models=list(model or [])))
+
+
+@app.command()
+def serve() -> None:
+    """Start the bundled engine (model-check + GPU/CPU auto-select, localhost-only) and open the console."""
+    from . import serve as _serve
+    raise typer.Exit(_serve.serve([]))
 
 
 @app.command()

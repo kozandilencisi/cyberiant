@@ -124,7 +124,8 @@ MAX_TEXT_PER_REPO = 14_000_000  # richer capture for payload/attack-dense repos
 
 # ── Paths & structure ────────────────────────────────────────────────────────
 def root() -> Path:
-    return Path(str(config.get("archive.root", "A:/CYBERIANT/CYBERSECURITY_ARCHIVE"))).expanduser()
+    from .paths import HOME
+    return Path(str(config.get("archive.root") or (HOME / "archive"))).expanduser()
 
 
 def create_structure() -> Path:

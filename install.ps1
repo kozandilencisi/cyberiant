@@ -1,0 +1,81 @@
+<#
+  CYBERIANT - one-line Windows installer
+  ---------------------------------------
+  Run from PowerShell OR cmd:
+
+    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/OWNER/cyberiant/main/install.ps1 | iex"
+
+  It downloads the latest release, unzips it to %LOCALAPPDATA%\CYBERIANT, and
+  runs first-run setup (which downloads the AI model + embedding backend).
+
+  Override defaults with env vars before running:
+    $env:CYBERIANT_REPO = "OWNER/cyberiant"   # the GitHub repo to pull from
+    $env:CYBERIANT_DIR  = "C:\CYBERIANT"       # where to install
+#>
+$ErrorActionPreference = 'Stop'
+$ProgressPreference    = 'SilentlyContinue'
+
+# --- CHANGE THIS to your GitHub "owner/repo" before publishing -------------
+$Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'OWNER/cyberiant' }
+$Dest = if ($env:CYBERIANT_DIR)  { $env:CYBERIANT_DIR }  else { Join-Path $env:LOCALAPPDATA 'CYBERIANT' }
+
+function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
+
+Say ""
+Say "===========================================================" Cyan
+Say "  CYBERIANT installer" Cyan
+Say "===========================================================" Cyan
+Say "  source : github.com/$Repo"
+Say "  target : $Dest"
+Say ""
+
+if ($Repo -like 'OWNER/*') {
+  Say "[!] This installer still points at the placeholder 'OWNER/cyberiant'." Yellow
+  Say "    Set `$env:CYBERIANT_REPO to your real repo, or edit install.ps1." Yellow
+  throw "repo not configured"
+}
+
+# 1. locate the latest release's Setup zip -----------------------------------
+Say "-> finding the latest release..."
+$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" `
+       -Headers @{ 'User-Agent' = 'cyberiant-installer'; 'Accept' = 'application/vnd.github+json' }
+$asset = $rel.assets | Where-Object { $_.name -like 'CYBERIANT-Setup*.zip' } | Select-Object -First 1
+if (-not $asset) { throw "No 'CYBERIANT-Setup*.zip' asset found in the latest release of $Repo" }
+
+$tmp = Join-Path $env:TEMP $asset.name
+Say ("-> downloading {0} ({1} MB)..." -f $asset.name, [math]::Round($asset.size / 1MB))
+Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing
+
+# 2. extract ------------------------------------------------------------------
+Say "-> extracting to $Dest ..."
+New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+Expand-Archive -Path $tmp -DestinationPath $Dest -Force
+Remove-Item $tmp -ErrorAction SilentlyContinue
+
+# the archive contains a top-level CYBERIANT\ folder
+$root = Join-Path $Dest 'CYBERIANT'
+if (-not (Test-Path (Join-Path $root 'Start CYBERIANT.bat'))) { $root = $Dest }
+
+# 3. optional Start-Menu + Desktop shortcuts ---------------------------------
+try {
+  $ws = New-Object -ComObject WScript.Shell
+  $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'CYBERIANT.lnk'))
+  $lnk.TargetPath = Join-Path $root 'Start CYBERIANT.bat'
+  $lnk.WorkingDirectory = $root
+  $lnk.IconLocation = Join-Path $root 'python\python.exe'
+  $lnk.Save()
+  Say "-> created a Desktop shortcut"
+} catch { }
+
+# 4. first-run setup (downloads model + embedding backend) -------------------
+Say ""
+Say "-> running first-run setup (downloads the AI model, ~4.4 GB)..." Cyan
+Say "   You can also add the smaller 'mini' model when prompted." DarkGray
+& (Join-Path $root 'Install CYBERIANT.bat')
+
+Say ""
+Say "===========================================================" Green
+Say "  CYBERIANT is installed." Green
+Say "  Start it any time:  `"$root\Start CYBERIANT.bat`"" Green
+Say "  (or use the Desktop shortcut)" Green
+Say "===========================================================" Green

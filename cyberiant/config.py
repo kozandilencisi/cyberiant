@@ -62,9 +62,9 @@ DEFAULTS: dict[str, Any] = {
         "synthesize": False,     # add an LLM narrative (slow on the local model); report is structured either way
     },
     "archive": {
-        # Bulk repository archive. Defaults to A: (650 GB free) rather than the
-        # brief's C:\CYBERIANT (139 GB) because of disk headroom; override here.
-        "root": "A:/CYBERIANT/CYBERSECURITY_ARCHIVE",
+        # Bulk repository archive. Empty = <brain home>/archive; set any path to
+        # override (point it at a volume with plenty of free space).
+        "root": "",
         "auto_approve_grades": ["A", "B"],   # grades cloned+indexed without manual OK
         "clone_depth": 1,                     # shallow clones (docs/source, not history)
         "max_clone_mb": 500,                  # skip repos whose GitHub size exceeds this

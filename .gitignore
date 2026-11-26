@@ -18,12 +18,36 @@ dist/
 # Logs & local data
 *.log
 
-# The data brain lives in ~/.cyberiant (outside this repo) by design;
-# the bulk archive lives in A:\CYBERIANT\CYBERSECURITY_ARCHIVE. Neither is
-# committed here — code and knowledge are deliberately separate.
+# The data brain and the bulk archive live outside this repo by design
+# (see paths.py / config.toml). Neither is committed — code and knowledge
+# are deliberately kept separate.
 
 # OS / editor noise
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+
+# Defensive: never commit brain data, models, secrets, or machine-specific setup
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.gguf
+config.toml
+.env
+*.env
+brain/
+backups/
+intel-cache/
+deploy/
+*.bak-*
+
+# Internal audit notes (not for public release)
+AUDIT.md
+
+# Build/distribution output
+dist/
+release/.cache/
+build.log

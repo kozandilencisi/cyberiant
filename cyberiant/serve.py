@@ -1,0 +1,186 @@
+"""Portable, self-contained launcher for the packaged CYBERIANT build.
+
+`Start CYBERIANT.bat` runs `python -m cyberiant serve`, which:
+  1. MODEL-CHECK: makes sure the active model's GGUF is present (downloads the
+     default model if a first-time user is missing it);
+  2. picks an inference engine — Vulkan (GPU: NVIDIA/AMD/Intel) with an automatic
+     fall-back to the CPU build if the GPU engine can't start;
+  3. launches llama-server bound to 127.0.0.1 ONLY (never 0.0.0.0) and waits
+     until it is healthy, relaunching it if it crashes;
+  4. opens the interactive console; when the console exits, the server is stopped.
+
+Nothing here hard-codes a path or a drive — everything resolves from the install
+root, so it runs wherever the user unzipped it. The author's always-on machine is
+unaffected (it keeps using the old supervisor + start-*.cmd scripts).
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import config, dist, llm
+
+
+def _bind_host() -> str:
+    # Honour config.security.bind_host; refuse 0.0.0.0 unless explicitly opted in.
+    host = str(config.get("security.bind_host", "127.0.0.1"))
+    if host in ("0.0.0.0", "::") and not str(config.get("security.allow_lan", False)).lower() in ("true", "1"):
+        return "127.0.0.1"
+    return host
+
+
+def _server_exe(variant: str) -> Path:
+    return dist.engine_dir() / variant / "llama-server.exe"
+
+
+def _have_gpu() -> bool:
+    """Best-effort: is there a discrete/usable GPU worth trying Vulkan on?"""
+    try:
+        out = subprocess.run(
+            ["wmic", "path", "win32_VideoController", "get", "name"],
+            capture_output=True, text=True, timeout=10).stdout.lower()
+        return any(v in out for v in ("nvidia", "amd", "radeon", "intel", "arc", "geforce", "rtx", "gtx"))
+    except Exception:
+        return True  # assume yes; the health-check fallback will catch failures
+
+
+def _build_cmd(exe: Path, profile: dict, *, gpu: bool, host: str) -> list[str]:
+    ngl = int(config.get("llm.gpu_layers", profile.get("gpu_layers", 99))) if gpu else 0
+    ctx = int(config.get("llm.num_ctx", profile.get("ctx_tokens", 8192)))
+    cmd = [
+        str(exe),
+        "-m", str(dist.models_dir() / profile["filename"]),
+        "--alias", profile["alias"],
+        "-c", str(ctx),
+        "--host", host, "--port", "8080",
+        "--parallel", "1",
+        "--temp", "0.3", "--top-p", "0.9",
+        "--repeat-penalty", "1.15", "--repeat-last-n", "320", "--presence-penalty", "0.3",
+    ]
+    if gpu:
+        cmd += ["-ngl", str(ngl), "-fa", "on",
+                "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+    return cmd
+
+
+def _healthy(host: str, timeout: float = 3.0) -> bool:
+    import httpx
+    h = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    try:
+        return httpx.get(f"http://{h}:8080/health", timeout=timeout).status_code == 200
+    except Exception:
+        try:
+            return httpx.get(f"http://{h}:8080/v1/models", timeout=timeout).status_code == 200
+        except Exception:
+            return False
+
+
+def _try_launch(exe: Path, profile: dict, *, gpu: bool, host: str, warmup: int) -> subprocess.Popen | None:
+    if not exe.exists():
+        return None
+    logs = dist.install_root() / "logs"; logs.mkdir(parents=True, exist_ok=True)
+    out = open(logs / "llama-server.log", "ab")
+    try:
+        p = subprocess.Popen(_build_cmd(exe, profile, gpu=gpu, host=host),
+                             stdout=out, stderr=out, cwd=str(exe.parent))
+    except Exception as e:
+        print(f"   ! could not start {exe.parent.name} engine: {e}")
+        return None
+    label = f"{exe.parent.name} engine ({'GPU' if gpu else 'CPU'})"
+    print(f"-> starting {label}; loading model (first load can take ~30-60s)...")
+    for _ in range(max(warmup, 10)):
+        if p.poll() is not None:
+            print(f"   ! {label} exited early (code {p.returncode}); see logs/llama-server.log")
+            return None
+        if _healthy(host):
+            print(f"   [ok] {label} is serving on {host}:8080")
+            return p
+        time.sleep(1.0)
+    print(f"   ! {label} did not become healthy in time; trying the next option")
+    try:
+        p.terminate()
+    except Exception:
+        pass
+    return None
+
+
+def _start_engine(profile: dict, host: str):
+    """Pick an engine with graceful fallback: Vulkan(GPU) -> CPU."""
+    gpu = _have_gpu()
+    attempts = []
+    if gpu:
+        attempts.append((_server_exe("vulkan"), True))
+    attempts.append((_server_exe("cpu"), False))
+    # if the vulkan dir is missing but a cuda dir was added, prefer it
+    if gpu and _server_exe("cuda").exists():
+        attempts.insert(0, (_server_exe("cuda"), True))
+    for exe, use_gpu in attempts:
+        p = _try_launch(exe, profile, gpu=use_gpu, host=host, warmup=75)
+        if p is not None:
+            return p, exe, use_gpu
+    return None, None, False
+
+
+def serve(argv: list[str] | None = None) -> int:
+    argv = argv or []
+    root = dist.install_root()
+    print("=" * 68)
+    print("  CYBERIANT")
+    print("=" * 68)
+
+    # 1) MODEL-CHECK — ensure the active model exists (download if a first-time
+    #    user is missing it).
+    key = llm.model_profile()
+    if not dist.model_present(key):
+        print(f"-> active model '{llm.MODEL_PROFILES[key]['label']}' not found; fetching it now...")
+        if not dist.ensure_model(key):
+            # fall back to the default distributable model
+            key = dist.default_model()
+            if not dist.ensure_model(key):
+                print("   ! no usable model available. Run 'Install CYBERIANT.bat' again.")
+                return 1
+    profile = llm.MODEL_PROFILES[key]
+    host = _bind_host()
+
+    # 2/3) start + supervise the engine
+    proc, exe, used_gpu = _start_engine(profile, host)
+    if proc is None:
+        print("   ! could not start any inference engine (checked engine/vulkan + engine/cpu).")
+        return 1
+
+    stop = threading.Event()
+
+    def supervisor():
+        nonlocal proc
+        while not stop.is_set():
+            if proc.poll() is not None and not stop.is_set():
+                print("\n[supervisor] engine stopped; relaunching...")
+                np = _try_launch(exe, profile, gpu=used_gpu, host=host, warmup=60)
+                if np is None:
+                    np = _try_launch(_server_exe("cpu"), profile, gpu=False, host=host, warmup=60)
+                if np is not None:
+                    proc = np
+                else:
+                    time.sleep(5)
+            time.sleep(2)
+
+    threading.Thread(target=supervisor, daemon=True).start()
+
+    # 4) interactive console (foreground, in-process); when it exits, stop the engine.
+    print("-> launching console...\n")
+    try:
+        from . import console as _console
+        _console.run()
+    except SystemExit:
+        pass
+    finally:
+        stop.set()
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    return 0
