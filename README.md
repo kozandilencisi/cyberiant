@@ -1,47 +1,77 @@
 # CYBERIANT — Local Cybersecurity Intelligence Brain
 
-A persistent, self-learning cybersecurity knowledge system that runs **entirely
-locally**. The underlying LLM can change; the brain — structured records,
-semantic vectors, and a knowledge graph under `~/.cyberiant` — persists
-independently of any model or conversation.
+A private, **fully offline** cybersecurity research assistant for Windows. It
+pairs a local LLM with a persistent "brain" — structured records, semantic
+vectors, and a knowledge graph — so it answers from both the model's own
+knowledge **and** a curated security corpus. No account, no cloud, no API keys:
+nothing you ask it ever leaves your machine.
 
-## Design (grounded in this machine)
-- **Hardware:** i7-10750H · 32 GB RAM · GTX 1660 Ti **6 GB VRAM**.
-- **Chat model:** **Inkling-2-Mini-Uncensored** via llama-server's OpenAI API
-  (`http://127.0.0.1:8080/v1`). Already running always-on, so the brain reuses it
-  with no extra VRAM. Any Ollama model is a swappable alternative.
-- **Embeddings:** `nomic-embed-text` via Ollama (768-dim) — tiny, CPU-friendly,
-  and **independent of the chat model**, so vectors never change when the chat
-  LLM does. **No PyTorch / sentence-transformers** → near-zero RAM/VRAM overhead.
-- **Structured memory:** SQLite (WAL + `busy_timeout`, which fixes the old
-  "database is locked" crash) with FTS5 keyword search.
-- **Semantic memory:** `sqlite-vec` vectors in the same database.
-- **Knowledge graph:** NetworkX.
+> ⚠️ **Responsible use.** CYBERIANT ships an uncensored research model and
+> offensive reference content for **defensive and educational** use only. Use it
+> solely on systems you own or are **authorized in writing** to test. See
+> [SECURITY.md](SECURITY.md). You alone are responsible for how you use it.
 
-## Data layout (`~/.cyberiant/`)
-```
-db/cyberiant.db      structured records + FTS5 + sqlite-vec vectors
-db/graph.json        NetworkX knowledge graph
-intel-cache/         raw fetched advisories (NVD JSON, ...)
-training/            verified datasets for optional fine-tuning
-backups/  logs/  config.toml
-```
-The previous build's `knowledge.db` / `memory.db` / `security.db` are **left
-intact**; reusable data (CVE cache, training set) is migrated into the new schema.
+## Install (one line)
 
-## Install / run
+Paste into **PowerShell** (or CMD) on Windows 10/11:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/OWNER/cyberiant/main/install.ps1 | iex"
 ```
+
+It downloads the latest release, unpacks it, and runs first-run setup (which
+downloads the AI model + embedding backend). Then launch it from the created
+desktop shortcut or `Start CYBERIANT.bat`.
+
+**Or** grab the `CYBERIANT-Setup` zip from [Releases](https://github.com/OWNER/cyberiant/releases),
+unzip it, and double-click **`Install CYBERIANT.bat`** → then **`Start CYBERIANT.bat`**.
+
+### What you need
+- Windows 10/11 (64-bit) · ~12 GB free disk
+- Internet on **first run only** (to download the model)
+- A GPU is optional — it uses NVIDIA / AMD / Intel GPUs (Vulkan) automatically
+  when present, and falls back to CPU otherwise.
+
+## How it works
+- **Chat model:** a local, abliterated **Qwen2.5-Coder-7B** (default) served by
+  `llama.cpp` on `127.0.0.1:8080`. A smaller/faster **3B "mini"** model is
+  optional. Switch any time with `/models`.
+- **Embeddings:** `nomic-embed-text` via Ollama (768-dim) — independent of the
+  chat model, so the semantic memory never changes when the chat LLM does.
+- **Retrieval:** hybrid RRF fusion of semantic vectors (`sqlite-vec`) + keyword
+  search (SQLite FTS5), expanded through a NetworkX knowledge graph and re-ranked
+  with MMR for relevance + diversity.
+- **Storage:** one SQLite database (WAL mode) holding records, full-text index,
+  and vectors. The brain persists independently of any model or conversation.
+
+## Using it
+At the `CYBERIANT//ask >>` prompt, just type a question. Useful commands:
+
+| command | what it does |
+|---|---|
+| `/models` | switch or add chat models |
+| `/settings` | model, answer-depth, mode, and health in one panel |
+| `/effort low\|medium\|high` | answer depth vs. speed |
+| `/mode ask\|agent\|deepsearch\|search` | change mode |
+| `/help` | full command list |
+| `/quit` | leave |
+
+## Privacy & security
+- The model server binds **`127.0.0.1` only** — never your network or the
+  internet. LAN access is opt-in (`security.bind_host` + `security.allow_lan`).
+- No credentials are ever stored. Optional `GITHUB_TOKEN` / `X_BEARER_TOKEN` are
+  read from the environment at call time and never written to disk or logged.
+- At-rest protection is the OS's job: keep the install on a **BitLocker**-encrypted
+  volume if you record sensitive engagement data.
+
+## Build from source
+```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m cyberiant status
 ```
+To build the one-click distributable zip, run `release\build_release.ps1`.
 
-## Commands
-Implemented: `version`, `init`, `status`, `models`, `doctor`.
-Planned (incremental build): `learn`, `search`, `research`, `cve`, `memory`,
-`tools`, `investigate`, `feedback`, `backup`, `restore`, `audit`, `train`.
-
-## Safety
-Localhost-only by default · sandboxed document ingestion · prompt-injection
-defenses on ingested text · explicit approval before destructive or external
-actions · never fabricates CVE data or marks unverified exploits as confirmed.
+## License
+[MIT](LICENSE). Bundled components keep their own licenses: the Qwen2.5 models
+(Apache-2.0 / Qwen license), `llama.cpp` (MIT), and Ollama.
