@@ -64,6 +64,11 @@ def _get_ranker(download: bool = False):
         from flashrank import Ranker
     except Exception:
         return None
+    # flashrank / huggingface_hub reconfigure logging on import; re-quiet them so
+    # the reranker never makes httpx print request lines into the console.
+    import logging as _lg
+    for _n in ("httpx", "httpcore", "flashrank", "huggingface_hub", "onnxruntime"):
+        _lg.getLogger(_n).setLevel(_lg.WARNING)
     cache = _cache_dir()
     try:
         cache.mkdir(parents=True, exist_ok=True)
