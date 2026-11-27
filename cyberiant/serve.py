@@ -3,8 +3,8 @@
 `Start CYBERIANT.bat` runs `python -m cyberiant serve`, which:
   1. MODEL-CHECK: makes sure the active model's GGUF is present (downloads the
      default model if a first-time user is missing it);
-  2. picks an inference engine — Vulkan (GPU: NVIDIA/AMD/Intel) with an automatic
-     fall-back to the CPU build if the GPU engine can't start;
+  2. picks an inference backend — Vulkan GPU offload (NVIDIA/AMD/Intel) with an
+     automatic fall-back to pure CPU if the GPU can't be used (one engine folder);
   3. launches llama-server bound to 127.0.0.1 ONLY (never 0.0.0.0) and waits
      until it is healthy, relaunching it if it crashes;
   4. opens the interactive console; when the console exits, the server is stopped.
@@ -33,8 +33,10 @@ def _bind_host() -> str:
     return host
 
 
-def _server_exe(variant: str) -> Path:
-    return dist.engine_dir() / variant / "llama-server.exe"
+def _server_exe() -> Path:
+    # One unified engine folder holds every backend (all CPU microarch variants
+    # + Vulkan); llama-server auto-selects, and GPU offload is toggled via -ngl.
+    return dist.engine_dir() / "llama-server.exe"
 
 
 def _have_gpu() -> bool:
@@ -90,7 +92,7 @@ def _try_launch(exe: Path, profile: dict, *, gpu: bool, host: str, warmup: int) 
     except Exception as e:
         print(f"   ! could not start {exe.parent.name} engine: {e}")
         return None
-    label = f"{exe.parent.name} engine ({'GPU' if gpu else 'CPU'})"
+    label = f"engine ({'GPU/Vulkan' if gpu else 'CPU'})"
     print(f"-> starting {label}; loading model (first load can take ~30-60s)...")
     for _ in range(max(warmup, 10)):
         if p.poll() is not None:
@@ -109,19 +111,16 @@ def _try_launch(exe: Path, profile: dict, *, gpu: bool, host: str, warmup: int) 
 
 
 def _start_engine(profile: dict, host: str):
-    """Pick an engine with graceful fallback: Vulkan(GPU) -> CPU."""
-    gpu = _have_gpu()
+    """One unified engine folder; try GPU (Vulkan) first, fall back to CPU."""
+    exe = _server_exe()
     attempts = []
-    if gpu:
-        attempts.append((_server_exe("vulkan"), True))
-    attempts.append((_server_exe("cpu"), False))
-    # if the vulkan dir is missing but a cuda dir was added, prefer it
-    if gpu and _server_exe("cuda").exists():
-        attempts.insert(0, (_server_exe("cuda"), True))
-    for exe, use_gpu in attempts:
-        p = _try_launch(exe, profile, gpu=use_gpu, host=host, warmup=75)
+    if _have_gpu():
+        attempts.append((exe, True))     # Vulkan offload (NVIDIA / AMD / Intel)
+    attempts.append((exe, False))        # pure CPU
+    for e, use_gpu in attempts:
+        p = _try_launch(e, profile, gpu=use_gpu, host=host, warmup=75)
         if p is not None:
-            return p, exe, use_gpu
+            return p, e, use_gpu
     return None, None, False
 
 
@@ -149,7 +148,7 @@ def serve(argv: list[str] | None = None) -> int:
     # 2/3) start + supervise the engine
     proc, exe, used_gpu = _start_engine(profile, host)
     if proc is None:
-        print("   ! could not start any inference engine (checked engine/vulkan + engine/cpu).")
+        print("   ! could not start the inference engine (engine/llama-server.exe).")
         return 1
 
     stop = threading.Event()
@@ -161,7 +160,7 @@ def serve(argv: list[str] | None = None) -> int:
                 print("\n[supervisor] engine stopped; relaunching...")
                 np = _try_launch(exe, profile, gpu=used_gpu, host=host, warmup=60)
                 if np is None:
-                    np = _try_launch(_server_exe("cpu"), profile, gpu=False, host=host, warmup=60)
+                    np = _try_launch(_server_exe(), profile, gpu=False, host=host, warmup=60)
                 if np is not None:
                     proc = np
                 else:
