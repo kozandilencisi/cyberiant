@@ -226,6 +226,23 @@ def _settings_panel(mode: str):
     g.add_row("MODE", Text.assemble((mode, "bold"), (f"   {MODES[mode][0]}", "dim")))
     ev = Text("ollama / nomic-embed-text", style="bold"); ev.append_text(badge(emb_ok))
     g.add_row("EMBEDS", ev)
+    # egress policy + reranker, so the operator can see both are active
+    from . import config as _cfg
+    _inet = str(_cfg.get("security.allow_internet", True)).strip().lower() in ("1", "true", "yes", "on")
+    iv = Text("read-only", style="bold green") if _inet else Text("air-gapped", style="bold yellow")
+    iv.append("   reads allowed · documents never uploaded" if _inet else "   no network egress", style="dim")
+    g.add_row("INTERNET", iv)
+    try:
+        from . import crossencoder as _cerr
+        if str(_cfg.get("retrieval.cross_encoder", True)).strip().lower() not in ("1", "true", "yes", "on"):
+            rv = Text("off", style="bold"); rv.append("   disabled in config", style="dim")
+        elif _cerr.available():
+            rv = Text("on", style="bold green"); rv.append(f"   {_cerr._model_name()}", style="dim")
+        else:
+            rv = Text("enabled", style="bold yellow"); rv.append("   model not fetched (run setup)", style="dim")
+        g.add_row("RERANK", rv)
+    except Exception:
+        pass
     console.print()
     console.print(Panel(g, box=box.DOUBLE, border_style="bright_cyan",
                         title="[bold bright_cyan]:: CONTROL CENTER ::[/]", title_align="left",
