@@ -41,9 +41,48 @@ def _fts_query(q: str) -> str:
     return " OR ".join(terms) if terms else '""'
 
 
+# Verification-status trust multipliers so answers lean on CORRECT information:
+# corroborated/verified knowledge is rewarded, disputed/outdated is penalised,
+# the bulk 'archived' (repo-cloned) sits just below neutral. Gentle + bounded —
+# relevance still dominates ranking.
+VERIFICATION_WEIGHT = {
+    "verified": 1.15, "cross-referenced": 1.10, "source-supported": 1.05,
+    "unverified": 1.00, "archived": 0.95, "disputed": 0.70, "outdated": 0.55,
+}
+
+
+def _recency_mult(updated: str | None) -> float:
+    """Small boost for fresher knowledge so the brain stays dynamic/up-to-date;
+    linear decay to 1.0 over ~2 years, bounded by [retrieval].recency_weight."""
+    rw = _num("retrieval.recency_weight", 0.1, float)
+    if rw <= 0 or not updated:
+        return 1.0
+    try:
+        from datetime import datetime, timezone
+        dt = datetime.strptime(updated, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        age_days = (datetime.now(timezone.utc) - dt).days
+        return 1.0 + rw * max(0.0, 1.0 - age_days / 730.0)
+    except Exception:
+        return 1.0
+
+
+def _trust(row) -> float:
+    """confidence × verification × recency — so a verified, fresh entry outranks a
+    stale or disputed one on a tie, without overriding genuine relevance."""
+    conf = 0.85 + 0.15 * float(row["confidence"] or 0.5)
+    try:
+        vstatus = (row["verification_status"] or "").strip().lower()
+    except Exception:
+        vstatus = ""
+    try:
+        upd = row["updated"]
+    except Exception:
+        upd = None
+    return conf * VERIFICATION_WEIGHT.get(vstatus, 1.0) * _recency_mult(upd)
+
+
 def _row_to_hit(rid: int, fused_score: float, row) -> dict:
-    trust = 0.85 + 0.15 * float(row["confidence"] or 0.5)   # gentle: relevance dominates
-    rel = fused_score * trust + 0.003 * float(row["feedback_boost"] or 0)   # feedback learning
+    rel = fused_score * _trust(row) + 0.003 * float(row["feedback_boost"] or 0)   # feedback learning
     return {
         "id": rid, "score": round(rel, 5), "rel": rel,
         "title": row["title"], "content": row["content"],
@@ -311,7 +350,7 @@ def _fast_rrf(query: str, k: int) -> list[dict]:
         meta = {
             int(r["id"]): r
             for r in conn.execute(
-                f"SELECT id,title,content,category,source_ref,confidence,verification_status,"
+                f"SELECT id,title,content,category,source_ref,confidence,verification_status,updated,"
                 f"COALESCE(feedback_boost,0) AS feedback_boost FROM knowledge WHERE id IN ({qmarks})", top)
         }
         out: list[dict] = []
