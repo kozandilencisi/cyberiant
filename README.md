@@ -61,6 +61,11 @@ At the `CYBERIANT//ask >>` prompt, just type a question. Useful commands:
 ## Privacy & security
 - The model server binds **`127.0.0.1` only** — never your network or the
   internet. LAN access is opt-in (`security.bind_host` + `security.allow_lan`).
+- **Your documents never leave the machine.** CYBERIANT may *read* the internet
+  to augment answers, but an enforced egress guard keeps all internet traffic
+  read-only (GET, no request body) — it can never upload or share your knowledge.
+  Set `security.allow_internet = false` for a fully air-gapped install. See
+  [SECURITY.md](SECURITY.md).
 - No credentials are ever stored. Optional `GITHUB_TOKEN` / `X_BEARER_TOKEN` are
   read from the environment at call time and never written to disk or logged.
 - At-rest protection is the OS's job: keep the install on a **BitLocker**-encrypted

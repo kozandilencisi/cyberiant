@@ -54,6 +54,14 @@ DEFAULTS: dict[str, Any] = {
     },
     "security": {
         "bind_host": "127.0.0.1",
+        # Network egress policy (enforced in net.py). allow_internet is the master
+        # switch: True (default) = internet READS allowed to augment answers
+        # (research, feeds, model/tool downloads); False = fully air-gapped, no
+        # egress at all. Either way CYBERIANT NEVER uploads or shares your documents
+        # — the internet is GET/HEAD only, never a request body; brain text only
+        # ever reaches the local model + embedding endpoints.
+        "allow_internet": True,
+        "egress_allowlist": [],   # [] = any internet host (read-only); else a host allowlist
     },
     "sources": {
         "per_source": 12,        # entries fetched per feed
