@@ -8,12 +8,16 @@ Pipeline:
   2. Graph expansion (rerank.expand_ids) adds knowledge reachable through the
      NetworkX graph — sibling CVEs, related techniques — that pure lexical/vector
      search misses. These enter at a modest relevance.
-  3. MMR reranking (rerank.mmr) trims the wide candidate pool to a diverse,
+  3. Cross-encoder rerank (crossencoder) — optional — re-scores the fused pool by
+     true (query, passage) relevance, recovering matches a single averaged vector
+     misses (rare CVE ids, function/payload tokens). Skipped silently when its
+     model isn't installed, so it never breaks an offline build.
+  4. MMR reranking (rerank.mmr) trims the wide candidate pool to a diverse,
      non-redundant top-k, so near-duplicates don't crowd the context window.
 
-Steps 2–3 are best-effort: any failure falls back to the plain RRF top-k, so
-results are never worse than the pre-rerank build. Both can be disabled via
-config ([retrieval] rerank / graph_expand).
+Steps 2–4 are best-effort: any failure falls back to the plain RRF top-k, so
+results are never worse than the pre-rerank build. They can be disabled via
+config ([retrieval] rerank / graph_expand / cross_encoder).
 """
 from __future__ import annotations
 
@@ -174,6 +178,38 @@ def search(query: str, k: int | None = None) -> list[dict]:
                     candidates.append(h)
             except Exception:
                 pass
+
+        # ── cross-encoder relevance rerank (optional, best-effort, offline-safe) ─
+        # Re-score the fused+expanded pool by TRUE (query, passage) relevance with a
+        # joint cross-encoder, catching matches single-vector cosine + MMR miss
+        # (rare CVE ids, function names, payload tokens). No model, e.g. a fresh
+        # offline install before setup pulled it → pool keeps its RRF/graph rel.
+        try:
+            from . import crossencoder
+            if crossencoder.available():
+                # Cross-encoding is O(pool) model passes on CPU, so only re-score a
+                # strong SHORTLIST (top ce_in by RRF/graph rel), not the whole pool.
+                ce_in = _num("retrieval.ce_in", 24, int)
+                candidates.sort(key=lambda c: c["rel"], reverse=True)
+                shortlist = candidates[:max(ce_in, k)]
+                ce = crossencoder.rerank(query, shortlist)
+                if ce:
+                    lo = min(ce.values()); span = (max(ce.values()) - lo) or 1.0
+                    for c in shortlist:
+                        s = ce.get(c["id"], lo)
+                        c["rel"] = (s - lo) / span
+                        if c.get("graph_linked") and boost > 0:
+                            c["rel"] *= (1.0 + boost)   # keep the graph pivot reward
+                        c["score"] = round(c["rel"], 5)
+                        c["reranked"] = True
+                    # hand MMR only the strongest slice, so diversity reorders the
+                    # best candidates and CPU cost stays bounded.
+                    ce_cfg = _num("retrieval.ce_keep", 0, int)
+                    ce_keep = ce_cfg if ce_cfg > 0 else max(2 * k, 12)
+                    shortlist.sort(key=lambda c: c["rel"], reverse=True)
+                    candidates = shortlist[:max(ce_keep, k)]
+        except Exception:
+            pass
 
         # ── MMR rerank → diverse, non-redundant top-k (best-effort) ──────────
         if rerank_on:

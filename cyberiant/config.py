@@ -40,6 +40,13 @@ DEFAULTS: dict[str, Any] = {
         "graph_expand_max": 6,     # cap on graph-expanded candidates added per query
         "graph_boost": 0.2,        # relevance reward for a graph-connected pivot (0 = compete on cosine alone)
         "graph_min_sim": 0.3,      # a connection must clear this query-cosine floor to be boosted
+        # Cross-encoder relevance rerank (FlashRank / ONNX, CPU): re-scores the fused
+        # pool by true (query, passage) relevance before MMR. Offline-safe — skipped
+        # silently until its model is fetched (cyberiant setup / crossencoder.ensure_model).
+        "cross_encoder": True,                        # False = keep RRF + MMR only
+        "reranker_model": "ms-marco-TinyBERT-L-2-v2",  # tiny ONNX cross-encoder (~4 MB, fast on CPU)
+        "ce_in": 24,               # cross-encode only the top-N RRF/graph candidates (CPU cost cap)
+        "ce_keep": 0,              # candidates kept after cross-encoder, before MMR (0 = auto: 2*top_k)
     },
     "permissions": {
         "auto_approve": "low",

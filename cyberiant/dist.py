@@ -267,12 +267,12 @@ def first_run_setup(*, assume_yes: bool = False, extra_models: list[str] | None 
 
     # 1) default model (always)
     dkey = default_model()
-    print(f"[1/3] Default model: {llm.MODEL_PROFILES[dkey]['label']}")
+    print(f"[1/4] Default model: {llm.MODEL_PROFILES[dkey]['label']}")
     ok_default = ensure_model(dkey)
 
     # 2) optional extra models
     print()
-    print("[2/3] Optional extra models")
+    print("[2/4] Optional extra models")
     want = set(extra_models or [])
     for k in distributable_models():
         if k == dkey or k in want:
@@ -288,8 +288,21 @@ def first_run_setup(*, assume_yes: bool = False, extra_models: list[str] | None 
 
     # 3) embeddings backend
     print()
-    print("[3/3] Embedding backend (Ollama + nomic-embed-text)")
+    print("[3/4] Embedding backend (Ollama + nomic-embed-text)")
     ok_embed = ensure_ollama(interactive=not assume_yes)
+
+    # 4) cross-encoder reranker model (optional — sharpens retrieval relevance)
+    print()
+    print("[4/4] Cross-encoder reranker (optional, sharper answer relevance)")
+    try:
+        from . import crossencoder
+        print(f"   fetching reranker model '{crossencoder._model_name()}' ...")
+        if crossencoder.ensure_model():
+            print("   [ok] reranker ready")
+        else:
+            print("   (skipped — retrieval still works without it)")
+    except Exception as e:
+        print(f"   (skipped: {e})")
 
     print()
     print("=" * 68)

@@ -29,6 +29,7 @@ dependencies = [
     "feedparser>=6.0",
     "python-dateutil>=2.8",
     "sqlite-vec>=0.1.1",
+    "flashrank>=0.2.9",
 ]
 
 [project.urls]

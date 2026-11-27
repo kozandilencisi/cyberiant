@@ -12,3 +12,4 @@ tomli-w
 feedparser
 python-dateutil
 sqlite-vec
+flashrank          # cross-encoder reranker (ONNX/CPU, torch-free); model fetched at setup
