@@ -405,3 +405,79 @@ def stats() -> dict:
                 "consolidations": c("consolidation_log")}
     finally:
         conn.close()
+
+
+def _vec_dim(conn, rowid: int, default: int = 768) -> int:
+    try:
+        import json
+        r = conn.execute("SELECT vec_to_json(embedding) FROM vec_knowledge WHERE rowid=?", (rowid,)).fetchone()
+        if r and r[0]:
+            return len(json.loads(r[0]))
+    except Exception:
+        pass
+    return default
+
+
+def reindex(batch: int = 64) -> dict:
+    """Data-completeness repair for the semantic layer. For every knowledge row
+    with no chunk_vectors bookkeeping: if the vector already exists in vec_knowledge
+    (bookkeeping merely drifted) RELINK it; only if the vector is genuinely absent
+    EMBED it. Then verify/rebuild the FTS5 index. Idempotent and safe anytime — a
+    healthy brain relinks/embeds nothing. Returns true vector coverage (vec_knowledge
+    vs knowledge), which is what retrieval actually uses."""
+    from . import db as _db, embeddings, vectorstore
+    _db.init_db()
+    conn = vectorstore.vconnect()
+    embedded = relinked = failed = 0
+    try:
+        missing = conn.execute(
+            "SELECT k.id, k.content FROM knowledge k "
+            "LEFT JOIN chunk_vectors v ON v.knowledge_id = k.id "
+            "WHERE v.knowledge_id IS NULL AND k.content IS NOT NULL AND TRIM(k.content) <> ''"
+        ).fetchall()
+        missing_before = len(missing)
+        for r in missing:
+            try:
+                has_vec = conn.execute("SELECT 1 FROM vec_knowledge WHERE rowid=?", (r["id"],)).fetchone()
+                if has_vec:
+                    dim = _vec_dim(conn, r["id"])
+                    relinked += 1
+                else:
+                    vec = embeddings.embed_one(r["content"])
+                    dim = len(vec)
+                    vectorstore.ensure_table(conn, dim)
+                    vectorstore.add(conn, r["id"], vec)
+                    embedded += 1
+                conn.execute(
+                    "INSERT OR REPLACE INTO chunk_vectors(knowledge_id,dim,model,created) VALUES(?,?,?,?)",
+                    (r["id"], dim, "nomic-embed-text", now_iso()))
+                if (embedded + relinked) % batch == 0:
+                    conn.commit()
+            except Exception:
+                failed += 1
+        conn.commit()
+
+        # FTS5 integrity: check, and rebuild from the content table if broken.
+        fts_rebuilt = False
+        try:
+            conn.execute("INSERT INTO knowledge_fts(knowledge_fts) VALUES('integrity-check')")
+        except Exception:
+            try:
+                conn.execute("INSERT INTO knowledge_fts(knowledge_fts) VALUES('rebuild')")
+                conn.commit()
+                fts_rebuilt = True
+            except Exception:
+                pass
+
+        total = conn.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0]
+        try:
+            vec_rows = conn.execute("SELECT COUNT(*) FROM vec_knowledge").fetchone()[0]
+        except Exception:
+            vec_rows = conn.execute("SELECT COUNT(*) FROM chunk_vectors").fetchone()[0]
+        return {
+            "missing_before": missing_before, "embedded": embedded, "relinked": relinked,
+            "failed": failed, "fts_rebuilt": fts_rebuilt, "knowledge": total, "vectors": vec_rows,
+            "coverage_pct": round(100.0 * vec_rows / total, 2) if total else 100.0,
+        }
+    finally:
+        conn.close()

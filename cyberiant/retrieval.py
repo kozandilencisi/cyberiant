@@ -230,3 +230,98 @@ def search(query: str, k: int | None = None) -> list[dict]:
         return candidates[:k]
     finally:
         conn.close()
+
+
+# ── fast programmatic recall ─────────────────────────────────────────────────
+# search() is the high-quality path for `ask` (graph expansion + MMR + optional
+# cross-encoder; ~1s). Scripts that just need the relevant rows quickly use
+# recall(): RRF hybrid (vector + keyword) ONLY — no graph/MMR/cross-encoder — so
+# it is several times faster, with a short in-process TTL cache so repeated or
+# polling calls are effectively free.
+_RECALL_CACHE: dict = {}
+_RECALL_MAX = 256
+
+
+def _recall_ttl() -> float:
+    return _num("retrieval.recall_cache_ttl", 300.0, float)
+
+
+def recall(query: str, k: int | None = None, mode: str = "fast") -> list[dict]:
+    """Fast retrieval for programmatic callers.
+
+    mode="fast" (default): RRF fusion of semantic + keyword hits only — no graph
+    expansion, MMR, or cross-encoder — the quickest accurate path.
+    mode="full": delegate to search() (the `ask` pipeline) when quality matters
+    more than latency. Results are cached in-process for retrieval.recall_cache_ttl
+    seconds (0 disables); the cache is cleared whenever the brain is written to via
+    invalidate_recall_cache().
+    """
+    import time
+    k = k or _num("retrieval.top_k", 8, int)
+    ck = (query, k, mode)
+    ttl = _recall_ttl()
+    if ttl > 0:
+        hit = _RECALL_CACHE.get(ck)
+        if hit is not None and (time.time() - hit[0]) < ttl:
+            return hit[1]
+    res = search(query, k) if mode == "full" else _fast_rrf(query, k)
+    if ttl > 0:
+        if len(_RECALL_CACHE) >= _RECALL_MAX:
+            _RECALL_CACHE.clear()
+        _RECALL_CACHE[ck] = (time.time(), res)
+    return res
+
+
+def invalidate_recall_cache() -> None:
+    """Drop the recall cache (call after writing new knowledge)."""
+    _RECALL_CACHE.clear()
+
+
+def _fast_rrf(query: str, k: int) -> list[dict]:
+    pool = max(k * 4, 24)
+    conn = vectorstore.vconnect()
+    try:
+        vec_ids: list[int] = []
+        try:
+            qv = embeddings.embed_one(query)
+            vec_ids = [rid for rid, _ in vectorstore.search(conn, qv, k=pool)]
+        except Exception:
+            pass
+        kw_ids: list[int] = []
+        try:
+            rows = conn.execute(
+                "SELECT knowledge_fts.rowid AS id FROM knowledge_fts "
+                "WHERE knowledge_fts MATCH ? ORDER BY bm25(knowledge_fts) LIMIT ?",
+                (_fts_query(query), pool),
+            ).fetchall()
+            kw_ids = [int(r["id"]) for r in rows]
+        except Exception:
+            pass
+        if not vec_ids and not kw_ids:
+            return []
+        vw = _num("retrieval.vector_weight", 0.6, float)
+        kw = _num("retrieval.keyword_weight", 0.4, float)
+        fused: dict[int, float] = {}
+        for rank, rid in enumerate(vec_ids):
+            fused[rid] = fused.get(rid, 0.0) + vw / (RRF_K + rank + 1)
+        for rank, rid in enumerate(kw_ids):
+            fused[rid] = fused.get(rid, 0.0) + kw / (RRF_K + rank + 1)
+        top = sorted(fused, key=lambda i: fused[i], reverse=True)[: k * 2]
+        qmarks = ",".join("?" * len(top))
+        meta = {
+            int(r["id"]): r
+            for r in conn.execute(
+                f"SELECT id,title,content,category,source_ref,confidence,verification_status,"
+                f"COALESCE(feedback_boost,0) AS feedback_boost FROM knowledge WHERE id IN ({qmarks})", top)
+        }
+        out: list[dict] = []
+        for rid in top:
+            row = meta.get(rid)
+            if row:
+                out.append(_row_to_hit(rid, fused[rid], row))
+        out.sort(key=lambda c: c["rel"], reverse=True)
+        for c in out:
+            c.pop("rel", None)
+        return out[:k]
+    finally:
+        conn.close()

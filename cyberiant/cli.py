@@ -948,6 +948,34 @@ def brain_optimise() -> None:
     console.print(f"[green]optimised[/] — vacuum={r['vacuumed']} analyze={r['analyzed']}")
 
 
+@brain_app.command("reindex")
+def brain_reindex() -> None:
+    """Repair data completeness: embed any knowledge missing a vector + verify FTS."""
+    from . import memory_ext
+    console.print("[bold]Reindexing[/] — backfilling missing embeddings (so every entry is semantically searchable)…")
+    r = memory_ext.reindex()
+    console.print(f"  missing before: {r['missing_before']}   relinked: {r['relinked']}   "
+                  f"embedded: {r['embedded']}   failed: {r['failed']}   fts_rebuilt: {r['fts_rebuilt']}")
+    colour = "green" if r["coverage_pct"] >= 100 else "yellow"
+    console.print(f"  [{colour}]vector coverage: {r['coverage_pct']}%[/] ({r['vectors']}/{r['knowledge']})")
+
+
+@app.command("recall")
+def recall_cmd(
+    query: str,
+    k: int = typer.Option(8, "--k", "-k"),
+    full: bool = typer.Option(False, "--full", help="use the full ask pipeline (slower, highest quality)"),
+) -> None:
+    """Fast knowledge lookup for scripts/shell — RRF hybrid, cached (add --full for ask-quality)."""
+    from . import retrieval
+    hits = retrieval.recall(query, k=k, mode="full" if full else "fast")
+    if not hits:
+        console.print("[dim]no matches[/]"); return
+    for h in hits:
+        console.print(f"[cyan]#{h['id']}[/] [dim][{h.get('category', '?')}][/] "
+                      f"{escape((h.get('title') or '')[:72])}")
+
+
 @brain_app.command("verify")
 def brain_verify() -> None:
     """Show knowledge verification/quality breakdown."""
