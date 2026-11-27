@@ -78,6 +78,22 @@ def status() -> None:
     t.add_row("Chat model", f"{llm.model()}  [{'green' if chat_ok else 'red'}]({chat_label})[/]")
     t.add_row("Embeddings",
               f"{config.get('llm.embed_model')}  [{'green' if emb_ok else 'red'}](ollama {config.get('llm.ollama_host')})[/]")
+    # egress policy (net.py): internet is read-only; documents are never uploaded
+    _inet = str(config.get("security.allow_internet", True)).strip().lower() in ("1", "true", "yes", "on")
+    t.add_row("Internet", "[green]read-only[/] — reads allowed, uploads blocked" if _inet
+              else "[yellow]air-gapped[/] — no network egress")
+    # cross-encoder reranker (crossencoder.py)
+    try:
+        from . import crossencoder
+        if str(config.get("retrieval.cross_encoder", True)).strip().lower() not in ("1", "true", "yes", "on"):
+            _ce = "off (disabled in config)"
+        elif crossencoder.available():
+            _ce = f"[green]on[/] ({crossencoder._model_name()})"
+        else:
+            _ce = "[yellow]enabled, model not fetched[/] — run `cyberiant setup`"
+    except Exception:
+        _ce = "unavailable"
+    t.add_row("Reranker", _ce)
     t.add_row("Knowledge", str(s["knowledge"]))
     t.add_row("CVEs", str(s["cve"]))
     t.add_row("Investigations", str(s["investigations"]))
