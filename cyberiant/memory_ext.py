@@ -481,3 +481,72 @@ def reindex(batch: int = 64) -> dict:
         }
     finally:
         conn.close()
+
+
+def _age_days(updated, now):
+    if not updated:
+        return None
+    try:
+        from datetime import datetime, timezone
+        dt = datetime.strptime(updated, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return (now - dt).days
+    except Exception:
+        return None
+
+
+# Categories whose knowledge genuinely goes stale (vs evergreen methodology/tooling).
+TIME_SENSITIVE_CATS = {"cve", "threatintel", "exploit", "advisory", "intel", "malware", "campaign"}
+
+
+def freshness(mark: bool = False, max_age_days: int = 540) -> dict:
+    """Report the brain's freshness and (optionally) flag stale time-sensitive
+    knowledge as 'outdated' so trust-weighted retrieval down-ranks it.
+
+    Conservative by design: ONLY unverified/archived rows in a time-sensitive
+    category, older than max_age_days, are candidates — verified knowledge and
+    evergreen categories (methodology, payloads, tools…) are never touched.
+    Dry-run unless mark=True.
+    """
+    from . import db as _db
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    conn = _db.connect()
+    try:
+        buckets = {"<30d": 0, "<90d": 0, "<1y": 0, "<2y": 0, ">2y": 0, "undated": 0}
+        candidates: list[int] = []
+        for r in conn.execute("SELECT id, category, verification_status, updated FROM knowledge"):
+            age = _age_days(r["updated"], now)
+            if age is None:
+                buckets["undated"] += 1
+            elif age < 30:
+                buckets["<30d"] += 1
+            elif age < 90:
+                buckets["<90d"] += 1
+            elif age < 365:
+                buckets["<1y"] += 1
+            elif age < 730:
+                buckets["<2y"] += 1
+            else:
+                buckets[">2y"] += 1
+            if (r["category"] in TIME_SENSITIVE_CATS and age is not None and age > max_age_days
+                    and (r["verification_status"] or "").strip().lower() in ("unverified", "archived")):
+                candidates.append(r["id"])
+        marked = 0
+        if mark and candidates:
+            qm = ",".join("?" * len(candidates))
+            conn.execute(f"UPDATE knowledge SET verification_status='outdated' WHERE id IN ({qm})", candidates)
+            conn.commit()
+            marked = len(candidates)
+        cve: dict = {}
+        try:
+            cve = {
+                "total": conn.execute("SELECT COUNT(*) FROM cve").fetchone()[0],
+                "newest_modified": conn.execute("SELECT MAX(last_modified) FROM cve").fetchone()[0],
+                "oldest_published": conn.execute("SELECT MIN(published) FROM cve").fetchone()[0],
+            }
+        except Exception:
+            pass
+        return {"age_buckets": buckets, "stale_candidates": len(candidates),
+                "marked": marked, "max_age_days": max_age_days, "cve": cve}
+    finally:
+        conn.close()

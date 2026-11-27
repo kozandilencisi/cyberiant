@@ -960,6 +960,29 @@ def brain_reindex() -> None:
     console.print(f"  [{colour}]vector coverage: {r['coverage_pct']}%[/] ({r['vectors']}/{r['knowledge']})")
 
 
+@brain_app.command("freshness")
+def brain_freshness(
+    mark: bool = typer.Option(False, "--mark", help="flag stale time-sensitive entries 'outdated' (down-ranks them)"),
+    max_age_days: int = typer.Option(540, "--max-age-days"),
+) -> None:
+    """Report knowledge freshness; with --mark, down-rank stale time-sensitive entries so answers stay current."""
+    from . import memory_ext
+    r = memory_ext.freshness(mark=mark, max_age_days=max_age_days)
+    t = Table(title="knowledge age (freshness)")
+    t.add_column("bucket"); t.add_column("count", justify="right")
+    for kk, vv in r["age_buckets"].items():
+        t.add_row(kk, str(vv))
+    console.print(t)
+    if mark:
+        console.print(f"stale time-sensitive [green]marked outdated: {r['marked']}[/] "
+                      f"(>{r['max_age_days']}d, unverified/archived)")
+    else:
+        console.print(f"stale time-sensitive [yellow]candidates: {r['stale_candidates']}[/] "
+                      f"(>{r['max_age_days']}d, unverified/archived) — add [bold]--mark[/] to down-rank them")
+    if r.get("cve"):
+        console.print(f"[dim]CVE table: {r['cve']}[/]")
+
+
 @app.command("recall")
 def recall_cmd(
     query: str,
