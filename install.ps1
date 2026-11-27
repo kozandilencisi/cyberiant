@@ -5,7 +5,7 @@
 
     powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/projects-at/cyberiant/main/install.ps1 | iex"
 
-  It downloads the latest release, unzips it to %LOCALAPPDATA%\CYBERIANT, and
+  It downloads the latest release, unpacks it to %LOCALAPPDATA%\CYBERIANT, and
   runs first-run setup (which downloads the AI model + embedding backend).
 
   Override defaults with env vars before running:
@@ -35,21 +35,25 @@ if ($Repo -like 'OWNER/*') {
   throw "repo not configured"
 }
 
-# 1. locate the latest release's Setup zip -----------------------------------
+# 1. locate the latest release's Setup archive -------------------------------
 Say "-> finding the latest release..."
 $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" `
        -Headers @{ 'User-Agent' = 'cyberiant-installer'; 'Accept' = 'application/vnd.github+json' }
-$asset = $rel.assets | Where-Object { $_.name -like 'CYBERIANT-Setup*.zip' } | Select-Object -First 1
-if (-not $asset) { throw "No 'CYBERIANT-Setup*.zip' asset found in the latest release of $Repo" }
+$asset = $rel.assets | Where-Object { $_.name -like 'CYBERIANT-Setup*.tar.xz' } | Select-Object -First 1
+if (-not $asset) { throw "No 'CYBERIANT-Setup*.tar.xz' asset found in the latest release of $Repo" }
 
 $tmp = Join-Path $env:TEMP $asset.name
 Say ("-> downloading {0} ({1} MB)..." -f $asset.name, [math]::Round($asset.size / 1MB))
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing
 
-# 2. extract ------------------------------------------------------------------
+# 2. extract (Windows' built-in tar unpacks .tar.xz on Win10 1803+ / 11) ------
+if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
+  throw "Need Windows' built-in 'tar' (Windows 10 1803+ or 11) to unpack $($asset.name). Update Windows, or extract it manually with a tool like 7-Zip."
+}
 Say "-> extracting to $Dest ..."
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
-Expand-Archive -Path $tmp -DestinationPath $Dest -Force
+tar -xf "$tmp" -C "$Dest"
+if ($LASTEXITCODE -ne 0) { throw "extraction failed (tar exit code $LASTEXITCODE)" }
 Remove-Item $tmp -ErrorAction SilentlyContinue
 
 # the archive contains a top-level CYBERIANT\ folder
