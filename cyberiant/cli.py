@@ -1664,6 +1664,140 @@ def effort_cmd(level: str = typer.Argument("", help="low | medium | high  (omit 
                   "low = faster/shorter, high = deeper/longer.")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# INVESTIGATION — provenance-tracked engagement graph (goals/intents/facts/…).
+# ─────────────────────────────────────────────────────────────────────────────
+investigation_app = typer.Typer(no_args_is_help=True, help="Case/engagement investigation graph.")
+app.add_typer(investigation_app, name="investigation")
+
+
+@investigation_app.command("new")
+def inv_new(name: str, goal: str = typer.Option("", "--goal", "-g")) -> None:
+    """Create an engagement (optionally with a root goal)."""
+    from . import investigation as inv
+    eid = inv.create_engagement(name, goal=goal)
+    console.print(f"[green]created engagement #{eid}[/]  {escape(name)}")
+
+
+@investigation_app.command("list")
+def inv_list() -> None:
+    """List engagements."""
+    from . import investigation as inv
+    rows = inv.list_engagements()
+    if not rows:
+        console.print("[dim]no engagements yet — 'investigation new <name> --goal ...'[/]"); return
+    t = Table(title="Engagements")
+    for c in ("id", "name", "goal", "status"):
+        t.add_column(c)
+    for r in rows:
+        t.add_row(str(r["id"]), escape(r["name"]), escape((r["goal"] or "")[:50]), r["status"])
+    console.print(t)
+
+
+@investigation_app.command("show")
+def inv_show(engagement_id: int) -> None:
+    """Re-orient: goals, open-intent frontier, findings, coverage and gaps."""
+    from . import investigation as inv
+    ov = inv.overview(engagement_id)
+    e = ov["engagement"]
+    console.print(f"[bold cyan]#{e['id']} {escape(e['name'])}[/]  [{e['status']}]")
+    gt = Table(title="goals"); gt.add_column("id"); gt.add_column("state"); gt.add_column("text")
+    for g in ov["goals"]:
+        col = {"met": "green", "open": "yellow", "abandoned": "red"}.get(g["state"], "white")
+        gt.add_row(str(g["id"]), f"[{col}]{g['state']}[/]", escape(g.get("text", "")[:60]))
+    console.print(gt)
+    if ov["open_intents"]:
+        it = Table(title="open intents (work frontier)")
+        it.add_column("id"); it.add_column("state"); it.add_column("summary")
+        for i in ov["open_intents"]:
+            it.add_row(str(i["id"]), i["state"], escape(i.get("summary", "")[:60]))
+        console.print(it)
+    if ov["findings"]:
+        ft = Table(title="findings")
+        for c in ("id", "sev", "class", "summary"):
+            ft.add_column(c)
+        for f in ov["findings"]:
+            ft.add_row(str(f["id"]), f.get("severity", "?"), f.get("vulnclass", "?"),
+                       escape(f.get("summary", "")[:50]))
+        console.print(ft)
+    console.print(f"[dim]facts={ov['facts']}  coverage={ov['coverage']}[/]")
+    if ov["gaps"]:
+        console.print(f"[yellow]{len(ov['gaps'])} open gap(s):[/] "
+                      + ", ".join(sorted({g['kind'] for g in ov['gaps']})))
+
+
+@investigation_app.command("intent")
+def inv_intent(engagement_id: int, summary: str,
+               goal: int = typer.Option(None, "--goal", help="goal id this intent advances")) -> None:
+    """Add a planned investigative step (optionally spawned by a goal)."""
+    from . import investigation as inv
+    console.print(f"intent #{inv.add_intent(engagement_id, summary, spawned_by=goal)} added")
+
+
+@investigation_app.command("fact")
+def inv_fact(engagement_id: int, text: str) -> None:
+    """Record an observation."""
+    from . import investigation as inv
+    console.print(f"fact #{inv.add_fact(engagement_id, text)} added")
+
+
+@investigation_app.command("finding")
+def inv_finding(engagement_id: int, vulnclass: str, severity: str, summary: str,
+                intent: int = typer.Option(None, "--intent", help="intent that yielded it")) -> None:
+    """Record a confirmed finding."""
+    from . import investigation as inv
+    console.print(f"finding #{inv.add_finding(engagement_id, vulnclass, severity, summary, by_intent=intent)} added")
+
+
+@investigation_app.command("prove")
+def inv_prove(goal_id: int, evidence_id: int) -> None:
+    """Prove a goal with a live finding/fact (goal -> met)."""
+    from . import investigation as inv
+    try:
+        g = inv.prove_goal(goal_id, evidence_id)
+        console.print(f"[green]goal #{goal_id} -> {g['state']}[/] (proven by #{evidence_id})")
+    except inv.InvestigationError as e:
+        console.print(f"[red]{e}[/]")
+
+
+@investigation_app.command("dismiss")
+def inv_dismiss(node_id: int) -> None:
+    """Dismiss a finding/fact; any goal left unproven auto-reopens."""
+    from . import investigation as inv
+    res = inv.dismiss_node(node_id)
+    msg = f"node #{node_id} dismissed"
+    if res["reopened_goals"]:
+        msg += f"  [yellow]-> auto-reopened goal(s) {res['reopened_goals']}[/]"
+    console.print(msg)
+
+
+@investigation_app.command("coverage")
+def inv_coverage(engagement_id: int, surface: str, risk_area: str, outcome: str,
+                 evidence: str = typer.Option("", "--evidence"),
+                 reason: str = typer.Option("", "--reason")) -> None:
+    """Record what was examined (outcome: reported/no_issue_found/ruled_out/not_applicable/needs_follow_up)."""
+    from . import investigation as inv
+    try:
+        inv.record_coverage(engagement_id, surface, risk_area, outcome, evidence=evidence, reason=reason)
+        console.print(f"coverage recorded: {surface}/{risk_area} = {outcome}")
+    except inv.InvestigationError as e:
+        console.print(f"[red]{e}[/]")
+
+
+@investigation_app.command("gaps")
+def inv_gaps(engagement_id: int) -> None:
+    """Show open questions: weak coverage + unproven goals + unresolved intents."""
+    from . import investigation as inv
+    gaps = inv.coverage_gaps(engagement_id)
+    if not gaps:
+        console.print("[green]no gaps — coverage looks complete[/]"); return
+    t = Table(title="coverage gaps"); t.add_column("kind"); t.add_column("detail")
+    for g in gaps:
+        detail = g.get("where") or g.get("text") or g.get("summary") or g.get("why") or ""
+        t.add_row(g["kind"], escape(str(detail)[:70]))
+    console.print(t)
+
+
 @app.command("console")
 def console_cmd() -> None:
     """Launch the interactive CYBERIANT console (banner, mode switching, HERMES handoff)."""
