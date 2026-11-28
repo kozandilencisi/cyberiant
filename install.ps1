@@ -3,20 +3,20 @@
   ---------------------------------------
   Run from PowerShell OR cmd:
 
-    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/projects-at/cyberiant/main/install.ps1 | iex"
+    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
 
   It downloads the latest release, unpacks it to %LOCALAPPDATA%\CYBERIANT, and
   runs first-run setup (which downloads the AI model + embedding backend).
 
   Override defaults with env vars before running:
-    $env:CYBERIANT_REPO = "projects-at/cyberiant"   # the GitHub repo to pull from
+    $env:CYBERIANT_REPO = "kozandilencisi/cyberiant"   # the GitHub repo to pull from
     $env:CYBERIANT_DIR  = "C:\CYBERIANT"       # where to install
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 
 # --- GitHub "owner/repo" this installer pulls from -------------------------
-$Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'projects-at/cyberiant' }
+$Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'kozandilencisi/cyberiant' }
 $Dest = if ($env:CYBERIANT_DIR)  { $env:CYBERIANT_DIR }  else { Join-Path $env:LOCALAPPDATA 'CYBERIANT' }
 
 function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
@@ -27,6 +27,10 @@ Say "  CYBERIANT installer" Cyan
 Say "===========================================================" Cyan
 Say "  source : github.com/$Repo"
 Say "  target : $Dest"
+Say ""
+Say "  NOTE: antivirus/SmartScreen may flag CYBERIANT (uncensored model + security" Yellow
+Say "  content) as a hacktool - this is a FALSE POSITIVE. If blocked, choose" Yellow
+Say "  'More info -> Run anyway' or allow it in Windows Security. Trust the source." Yellow
 Say ""
 
 if ($Repo -like 'OWNER/*') {

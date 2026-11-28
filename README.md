@@ -16,17 +16,30 @@ nothing you ask it ever leaves your machine.
 Paste into **PowerShell** (or CMD) on Windows 10/11:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/projects-at/cyberiant/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
 ```
 
 It downloads the latest release, unpacks it, and runs first-run setup (which
 downloads the AI model + embedding backend). Then launch it from the created
 desktop shortcut or `Start CYBERIANT.bat`.
 
-**Or** download `CYBERIANT-Setup-v1.0.0.tar.xz` from [Releases](https://github.com/projects-at/cyberiant/releases)
+**Or** download `CYBERIANT-Setup-v1.0.0.tar.xz` from [Releases](https://github.com/kozandilencisi/cyberiant/releases)
 and unpack it — on Windows 11 right-click → **Extract All**, or in any terminal run
 `tar -xf CYBERIANT-Setup-v1.0.0.tar.xz` (`tar` is built into Windows 10 1803+). Then
 double-click **`Install CYBERIANT.bat`** → then **`Start CYBERIANT.bat`**.
+
+### ⚠️ Antivirus / SmartScreen (expected — false positive)
+
+CYBERIANT ships an **uncensored research model**, offensive-security reference
+content, and **unsigned `llama.cpp` binaries**, so Windows Defender / SmartScreen
+may flag it as a hacktool or trojan. This is a **false positive** — the same way
+Mimikatz, Metasploit and other legitimate security tools are flagged. To install:
+
+- **SmartScreen** popup → **More info → Run anyway**.
+- **Windows Security** blocked it → **Protection history → Allow on device**, or add
+  `%LOCALAPPDATA%\CYBERIANT` under **Virus & threat protection → Exclusions**.
+
+Only install tools whose source you trust — the full code is here for you to review.
 
 ### What you need
 - Windows 10/11 (64-bit) · ~12 GB free disk
