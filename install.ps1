@@ -126,9 +126,17 @@ try {
     Say "   Finish later by running:  `"$root\Install CYBERIANT.bat`"" DarkGray
   } else {
     Say ""
-    Say "-> running first-run setup (downloads the AI model, ~4.4 GB)..." Cyan
-    Say "   You can also add the smaller 'mini' model when prompted." DarkGray
-    & (Join-Path $root 'Install CYBERIANT.bat')
+    Say "-> downloading the AI model (~4.4 GB) + embedding backend..." Cyan
+    Say "   This is the long step - leave it running; progress is shown below." DarkGray
+    # Run setup directly (non-interactive) so the ONE command installs everything -
+    # no prompt, no 'pause'. (Manual users can still double-click Install CYBERIANT.bat,
+    # which runs the interactive setup with the optional 'mini' model.)
+    $env:CYBERIANT_ROOT = $root
+    $env:CYBERIANT_HOME = Join-Path $root 'brain'
+    & (Join-Path $root 'python\python.exe') -m cyberiant setup --yes
+    if ($LASTEXITCODE -ne 0) {
+      Say "[!] Model setup hit a problem - re-run `"$root\Install CYBERIANT.bat`" to finish it." Yellow
+    }
   }
 
   Say ""
