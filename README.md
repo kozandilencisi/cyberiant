@@ -6,6 +6,8 @@ vectors, and a knowledge graph — so it answers from both the model's own
 knowledge **and** a curated security corpus. No account, no cloud, no API keys:
 nothing you ask it ever leaves your machine.
 
+![The CYBERIANT console on launch — local model online, a 50,737-node knowledge brain loaded, fully offline](docs/cyberiant-welcome.png)
+
 > ⚠️ **Responsible use.** CYBERIANT ships an uncensored research model and
 > offensive reference content for **defensive and educational** use only. Use it
 > solely on systems you own or are **authorized in writing** to test. See
@@ -32,6 +34,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 It downloads the latest release, unpacks it, and runs first-run setup (which
 downloads the AI model + embedding backend). Then launch it from the created
 desktop shortcut or `Start CYBERIANT.bat`.
+
+![One command installs everything — it downloads the release, unpacks it, and pulls the 4.4 GB model automatically](docs/cyberiant-install.png)
 
 **Or** download `CYBERIANT-Setup-v1.0.0.tar.xz` from [Releases](https://github.com/kozandilencisi/cyberiant/releases)
 and unpack it — on Windows 11 right-click → **Extract All**, or in any terminal run
@@ -84,6 +88,11 @@ At the `CYBERIANT//ask >>` prompt, just type a question. Useful commands:
 | `/mode ask\|agent\|deepsearch\|search` | change mode |
 | `/help` | full command list |
 | `/quit` | leave |
+
+Every answer blends the model's own expertise with your local brain and cites the
+sources it drew on:
+
+![Answering a security question locally — retrieval-augmented, with cited sources](docs/cyberiant-running.png)
 
 ## Privacy & security
 - The model server binds **`127.0.0.1` only** — never your network or the
