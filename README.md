@@ -35,6 +35,10 @@ content, and **unsigned `llama.cpp` binaries**, so Windows Defender / SmartScree
 may flag it as a hacktool or trojan. This is a **false positive** — the same way
 Mimikatz, Metasploit and other legitimate security tools are flagged. To install:
 
+- **`"Access is denied"` while installing** → Defender quarantined a file mid-copy.
+  **Re-run the same one-line command in an _Administrator_ PowerShell** (Start → type
+  `powershell` → right-click → **Run as administrator**). Run elevated, the installer
+  auto-adds a Defender exclusion and installs cleanly.
 - **SmartScreen** popup → **More info → Run anyway**.
 - **Windows Security** blocked it → **Protection history → Allow on device**, or add
   `%LOCALAPPDATA%\CYBERIANT` under **Virus & threat protection → Exclusions**.
