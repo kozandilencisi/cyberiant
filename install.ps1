@@ -1,21 +1,30 @@
 <#
   CYBERIANT - one-line Windows installer
   ---------------------------------------
-  Run from PowerShell OR cmd:
+  In a POWERSHELL window (prompt starts with 'PS'):
 
-    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
+    irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex
+
+  In COMMAND PROMPT / cmd (prompt starts with 'C:\'):
+
+    powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
+
+  Do NOT paste the 'powershell ...' form INTO a PowerShell window - that launches a
+  second powershell.exe, which some antivirus blocks with "Access is denied". Use the
+  short 'irm ... | iex' form when you are already in PowerShell.
 
   It downloads the latest release, unpacks it to %LOCALAPPDATA%\CYBERIANT, and
   runs first-run setup (which downloads the AI model + embedding backend).
 
   Antivirus note: CYBERIANT is an uncensored security tool, so Defender/SmartScreen
-  may flag it (a FALSE POSITIVE). If install fails with "Access is denied", re-run
-  this SAME command in an ADMIN PowerShell - it will auto-add a Defender exclusion
-  and install cleanly.
+  may flag it (a FALSE POSITIVE). If a file is blocked, re-run in an ADMIN PowerShell
+  (it auto-adds a Defender exclusion), or install manually from the Releases page.
 
   Override defaults with env vars before running:
-    $env:CYBERIANT_REPO = "kozandilencisi/cyberiant"   # the GitHub repo to pull from
-    $env:CYBERIANT_DIR  = "C:\CYBERIANT"       # where to install
+    $env:CYBERIANT_REPO        = "kozandilencisi/cyberiant"  # repo to pull from
+    $env:CYBERIANT_DIR         = "C:\CYBERIANT"              # where to install
+    $env:CYBERIANT_NO_FIRSTRUN = "1"   # unpack only; skip the AI-model download
+    $env:CYBERIANT_NO_SHORTCUT = "1"   # don't create a Desktop shortcut
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
@@ -23,6 +32,8 @@ $ProgressPreference    = 'SilentlyContinue'
 # --- GitHub "owner/repo" this installer pulls from -------------------------
 $Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'kozandilencisi/cyberiant' }
 $Dest = if ($env:CYBERIANT_DIR)  { $env:CYBERIANT_DIR }  else { Join-Path $env:LOCALAPPDATA 'CYBERIANT' }
+$SkipFirstRun = [bool]$env:CYBERIANT_NO_FIRSTRUN
+$NoShortcut   = [bool]$env:CYBERIANT_NO_SHORTCUT
 
 function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
 
@@ -96,21 +107,29 @@ try {
   if (-not (Test-Path (Join-Path $root 'Start CYBERIANT.bat'))) { $root = $Dest }
 
   # 3. optional Start-Menu + Desktop shortcuts -------------------------------
-  try {
-    $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'CYBERIANT.lnk'))
-    $lnk.TargetPath = Join-Path $root 'Start CYBERIANT.bat'
-    $lnk.WorkingDirectory = $root
-    $lnk.IconLocation = Join-Path $root 'python\python.exe'
-    $lnk.Save()
-    Say "-> created a Desktop shortcut"
-  } catch { }
+  if (-not $NoShortcut) {
+    try {
+      $ws = New-Object -ComObject WScript.Shell
+      $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'CYBERIANT.lnk'))
+      $lnk.TargetPath = Join-Path $root 'Start CYBERIANT.bat'
+      $lnk.WorkingDirectory = $root
+      $lnk.IconLocation = Join-Path $root 'python\python.exe'
+      $lnk.Save()
+      Say "-> created a Desktop shortcut"
+    } catch { }
+  }
 
   # 4. first-run setup (downloads model + embedding backend) -----------------
-  Say ""
-  Say "-> running first-run setup (downloads the AI model, ~4.4 GB)..." Cyan
-  Say "   You can also add the smaller 'mini' model when prompted." DarkGray
-  & (Join-Path $root 'Install CYBERIANT.bat')
+  if ($SkipFirstRun) {
+    Say ""
+    Say "-> skipping first-run setup (CYBERIANT_NO_FIRSTRUN set)." DarkGray
+    Say "   Finish later by running:  `"$root\Install CYBERIANT.bat`"" DarkGray
+  } else {
+    Say ""
+    Say "-> running first-run setup (downloads the AI model, ~4.4 GB)..." Cyan
+    Say "   You can also add the smaller 'mini' model when prompted." DarkGray
+    & (Join-Path $root 'Install CYBERIANT.bat')
+  }
 
   Say ""
   Say "===========================================================" Green

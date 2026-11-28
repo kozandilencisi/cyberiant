@@ -13,11 +13,21 @@ nothing you ask it ever leaves your machine.
 
 ## Install (one line)
 
-Paste into **PowerShell** (or CMD) on Windows 10/11:
+**In a PowerShell window** (prompt starts with `PS`), paste:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
+irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex
 ```
+
+**In Command Prompt / cmd** (prompt starts with `C:\`), paste:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/kozandilencisi/cyberiant/main/install.ps1 | iex"
+```
+
+> **`Program 'powershell.exe' failed to run: Access is denied`?** You pasted the
+> cmd form into a PowerShell window — it tried to launch a second PowerShell and
+> your antivirus blocked it. Use the short `irm … | iex` form above instead.
 
 It downloads the latest release, unpacks it, and runs first-run setup (which
 downloads the AI model + embedding backend). Then launch it from the created
