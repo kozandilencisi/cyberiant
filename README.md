@@ -107,13 +107,20 @@ sources it drew on:
 - At-rest protection is the OS's job: keep the install on a **BitLocker**-encrypted
   volume if you record sensitive engagement data.
 
+## Configuration
+Everything runs with sensible defaults. To change the network policy, the chat
+model, or retrieval depth, copy [`config.example.toml`](config.example.toml) to
+`~/.cyberiant/config.toml` and edit only the keys you want.
+
 ## Build from source
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m cyberiant status
 ```
-To build the one-click distributable zip, run `release\build_release.ps1`.
+Prebuilt one-click installers are on the
+[Releases](https://github.com/kozandilencisi/cyberiant/releases) page; the script
+that assembles them is kept with the maintainer's build tree, outside this source repo.
 
 ## License
 [MIT](LICENSE). Bundled components keep their own licenses: the Qwen2.5 models

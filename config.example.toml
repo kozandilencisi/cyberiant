@@ -1,0 +1,43 @@
+# CYBERIANT configuration example
+# ---------------------------------
+# Copy this file to  ~/.cyberiant/config.toml  and edit. Every key is OPTIONAL:
+# anything you leave out uses the built-in default shown here, and only the keys
+# you set override the defaults. CYBERIANT runs fine with no config file at all.
+
+[security]
+# Where the local model server listens. 127.0.0.1 = THIS machine only (recommended).
+bind_host = "127.0.0.1"
+
+# Master network switch (enforced in net.py):
+#   true  = internet READS are allowed to augment answers (CVE/NVD lookups,
+#           security feeds, research, and model/tool downloads).
+#   false = fully air-gapped — no network egress at all.
+# Either way, CYBERIANT NEVER uploads or shares your documents: all internet
+# traffic is GET/HEAD only, never a request body. Your brain's text is sent only
+# to the LOCAL model and embedding endpoints.
+allow_internet = true
+
+# Restrict which hosts may be read from.
+#   []  = any internet host (still read-only).
+#   otherwise an allowlist, e.g.:
+#   egress_allowlist = ["huggingface.co", "github.com", "services.nvd.nist.gov"]
+egress_allowlist = []
+
+[llm]
+# Chat backend: "llamacpp" (bundled local server on :8080) or "ollama".
+provider = "llamacpp"
+
+# Answer depth vs. speed: "low" | "medium" | "high".
+effort = "medium"
+
+# Embedding model (served by Ollama, 768-dim) — independent of the chat model,
+# so your semantic memory never changes when you switch chat models.
+embed_model = "nomic-embed-text"
+
+[retrieval]
+# How many knowledge chunks are fed to the model per answer.
+top_k = 8
+
+# Cross-encoder relevance rerank (FlashRank / ONNX, CPU). Offline-safe: it is
+# skipped silently until its small model is fetched (via `cyberiant setup`).
+cross_encoder = true
