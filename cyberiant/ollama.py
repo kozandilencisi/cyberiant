@@ -19,7 +19,7 @@ def _host() -> str:
     return str(config.get("llm.ollama_host", "http://127.0.0.1:11434")).rstrip("/")
 
 
-def health(timeout: float = 3.0) -> bool:
+def health(timeout: float = 1.2) -> bool:
     try:
         return httpx.get(_host() + "/api/tags", timeout=timeout).status_code == 200
     except Exception:

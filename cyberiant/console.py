@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 
 from rich import box
 from rich.console import Console, Group
@@ -44,6 +45,46 @@ def _init_terminal() -> None:
 
 _init_terminal()
 console = Console()
+
+
+# ── Fast, cached service health ──────────────────────────────────────────────
+# The banner and control center must render instantly. A health() probe is a
+# local HTTP round-trip; cache it for a short window so repeated renders never
+# block, and keep the probe timeout short so even a down service can't stall UI.
+_HEALTH_CACHE: dict = {}
+_HEALTH_TTL = 2.5
+
+
+def _health(force: bool = False):
+    """Return (chat_ok, chat_label, emb_ok), cached for _HEALTH_TTL seconds."""
+    now = time.monotonic()
+    c = _HEALTH_CACHE
+    if not force and c and now - c.get("t", 0.0) < _HEALTH_TTL:
+        return c["chat"], c["label"], c["emb"]
+    chat_ok, label = llm.health()
+    emb_ok = ollama.health()
+    c.update(t=now, chat=chat_ok, label=label, emb=emb_ok)
+    return chat_ok, label, emb_ok
+
+
+def _brain_stats() -> dict:
+    """Fast local counts for the control center (one tiny SQLite read, no network)."""
+    out = {"knowledge": "?", "cve": "?", "investigations": "?"}
+    try:
+        import sqlite3
+        from . import paths
+        c = sqlite3.connect(str(paths.DB_PATH))
+        for k, q in (("knowledge", "select count(*) from knowledge"),
+                     ("cve", "select count(*) from cve"),
+                     ("investigations", "select count(*) from investigations")):
+            try:
+                out[k] = f"{c.execute(q).fetchone()[0]:,}"
+            except Exception:
+                pass
+        c.close()
+    except Exception:
+        pass
+    return out
 
 BANNER = """\
  ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██╗ █████╗ ███╗   ██╗████████╗
@@ -84,26 +125,49 @@ MODES = {
     "search":     ("Fast retrieval over the brain.", "search"),
 }
 
-HELP = """[bold]Modes / agents[/] (type text to run it in the current mode):
-  [cyan]/ask[/]         security Q&A from the brain (model + cited brain)
-  [cyan]/agent[/]       operator - proposes commands, runs on your approval
-  [cyan]/deepsearch[/]  multi-source research
-  [cyan]/search[/]      fast retrieval
-  [cyan]/hermes[/]      hand off to the HERMES general agent
+def _help_group(title: str):
+    t = Table(box=None, padding=(0, 3, 0, 0), show_header=False, expand=False)
+    t.add_column("cmd", style="bold cyan", no_wrap=True)
+    t.add_column("what", style="white")
+    t.title = f"[bold bright_magenta]{title}[/]"
+    t.title_justify = "left"
+    return t
 
-[bold]Control center[/] (manage everything; no argument = menu):
-  [cyan]/settings[/]    the hub -- model, effort, mode & health in one panel
-  [cyan]/model[/]       switch chat model (Inkling 26B / Qwen 7B / mini 3B)
-  [cyan]/effort[/]      answer depth vs speed: low | medium | high
-  [cyan]/mode[/]        switch mode / agent (ask | agent | deepsearch | search)
 
-[bold]Tools[/]:
-  [cyan]/dashboard[/]   live metrics        [cyan]/status[/]   brain + model status
-  [cyan]/payloads[/]    list payload techniques
-  [cyan]/scenario[/]    list red-team lab scenarios
-  [cyan]/run <cmd>[/]   run any raw `cyberiant` subcommand
-  [cyan]/help[/]  this help      [cyan]/quit[/] or [cyan]/exit[/]  leave
-"""
+def _print_help() -> None:
+    """Modern, grouped command reference (rendered in-process — instant)."""
+    modes = _help_group("MODES  ·  just type to run it in the current mode")
+    modes.add_row("/ask", "security Q&A from the brain (model + cited knowledge)")
+    modes.add_row("/agent", "operator — proposes commands, runs on your approval")
+    modes.add_row("/deepsearch", "multi-source research, saved to memory")
+    modes.add_row("/search", "fast keyword + vector retrieval over the brain")
+    modes.add_row("/hermes", "hand off to the HERMES general agent")
+
+    ctrl = _help_group("CONTROL CENTER")
+    ctrl.add_row("/settings", "model · effort · mode · health · brain, in one panel")
+    ctrl.add_row("/model", "switch chat model (Inkling 26B / Qwen 7B / mini 3B)")
+    ctrl.add_row("/effort", "answer depth vs speed: low | medium | high")
+    ctrl.add_row("/mode", "switch mode (ask | agent | deepsearch | search)")
+    ctrl.add_row("/reconnect", "re-check & start the model engine + Ollama")
+
+    tools = _help_group("TOOLS & BRAIN")
+    tools.add_row("/status", "brain + model status")
+    tools.add_row("/dashboard", "live metrics")
+    tools.add_row("/payloads", "list payload techniques")
+    tools.add_row("/scenario", "list red-team lab scenarios")
+    tools.add_row("/run <cmd>", "run any raw `cyberiant` subcommand")
+
+    sess = _help_group("SESSION")
+    sess.add_row("/clear", "clear the screen")
+    sess.add_row("/help", "show this reference")
+    sess.add_row("/quit · /exit", "leave CYBERIANT")
+
+    console.print()
+    console.print(Panel(
+        Group(modes, Text(), ctrl, Text(), tools, Text(), sess),
+        box=box.ROUNDED, border_style="bright_cyan", padding=(1, 2), expand=False,
+        title="[bold bright_cyan]:: COMMAND REFERENCE ::[/]", title_align="left",
+        subtitle="[dim]tip: Tab-free — type a command or plain text[/]", subtitle_align="right"))
 
 
 def _cyb(*args: str) -> None:
@@ -145,7 +209,8 @@ def _effort_picker() -> None:
         console.print(f"[yellow]'{sel}' is not valid - effort stays {cur}.[/]"); return
     if picked == cur:
         console.print(f"[dim]already [bold]{cur}[/].[/]"); return
-    _cyb("effort", picked)
+    config.set_values({"llm.effort": picked})   # in-process — instant, no subprocess
+    console.print(f"[green]effort[/] -> [bold]{picked}[/]  [dim]({llm.EFFORT_TOKENS[picked]} max tokens)[/]")
 
 
 def _models_picker() -> None:
@@ -207,9 +272,9 @@ def _mode_picker():
 def _settings_panel(mode: str):
     """Control center: show model / effort / mode / health, then change any one.
     Returns a new mode if the user switched mode here, else None."""
-    chat_ok, _label = llm.health()
-    emb_ok = ollama.health()
+    chat_ok, _label, emb_ok = _health()
     prof = llm.profile_info()
+    stats = _brain_stats()
 
     def badge(ok):
         b = Text("  ")
@@ -243,9 +308,12 @@ def _settings_panel(mode: str):
         g.add_row("RERANK", rv)
     except Exception:
         pass
+    g.add_row("BRAIN", Text.assemble(
+        (f"{stats['knowledge']} knowledge", "bold"),
+        (f"   {stats['cve']} CVEs · {stats['investigations']} investigations", "dim")))
     console.print()
     console.print(Panel(g, box=box.DOUBLE, border_style="bright_cyan",
-                        title="[bold bright_cyan]:: CONTROL CENTER ::[/]", title_align="left",
+                        title=f"[bold bright_cyan]:: CONTROL CENTER ::[/]  [dim]v{__version__}[/]", title_align="left",
                         padding=(1, 2), expand=False))
     try:
         sel = console.input("[bold green]manage[/] [dim][1] model   [2] effort   [3] mode   (Enter closes) >[/] ").strip()
@@ -261,8 +329,7 @@ def _settings_panel(mode: str):
 
 
 def _banner() -> None:
-    chat_ok, _label = llm.health()
-    emb_ok = ollama.health()
+    chat_ok, _label, emb_ok = _health()
     prof = llm.profile_info()
     try:
         from . import paths
@@ -303,6 +370,24 @@ def _banner() -> None:
     console.print("  [cyan]/help[/] [dim]systems    [/][cyan]/settings[/] [dim]control center    [/][cyan]/exit[/] [dim]to leave[/]\n")
 
 
+def _reconnect() -> None:
+    """Re-check the model engine + embeddings, starting Ollama if it is offline."""
+    console.print("[cyan]re-checking services...[/]")
+    try:
+        ollama.ensure_running(log=lambda m: console.print(f"[dim]{m}[/]"))
+    except Exception as e:  # noqa: BLE001
+        console.print(f"[dim]ollama: {e}[/]")
+    chat_ok, label, emb_ok = _health(force=True)
+
+    def _row(name, ok, extra):
+        state = "[bold green]ONLINE[/]" if ok else "[bold red]OFFLINE[/]"
+        console.print(f"  {name}  {state}   [dim]{extra}[/]")
+    _row("MODEL ", chat_ok, label)
+    _row("EMBEDS", emb_ok, "ollama / nomic-embed-text")
+    if not chat_ok:
+        console.print("  [yellow]engine offline — relaunch with Start CYBERIANT.bat (it auto-starts it).[/]")
+
+
 def run() -> None:
     _banner()
     mode = "ask"
@@ -320,7 +405,13 @@ def run() -> None:
             if cmd in ("quit", "exit", "q"):
                 console.print("[dim]bye.[/]"); return
             if cmd in ("help", "h", "?"):
-                console.print(HELP); continue
+                _print_help(); continue
+            if cmd in ("clear", "cls"):
+                console.clear()
+                console.print("[dim]— CYBERIANT —   [/][cyan]/help[/][dim] for commands[/]")
+                continue
+            if cmd in ("reconnect", "connect", "reload"):
+                _reconnect(); continue
             if cmd in MODES:
                 mode = cmd; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]"); continue
             if cmd == "mode":

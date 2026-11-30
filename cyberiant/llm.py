@@ -150,7 +150,7 @@ def health() -> tuple[bool, str]:
         return ollama.health(), f"ollama {config.get('llm.ollama_host')}"
     api = _llamacpp_api()
     try:
-        return httpx.get(api + "/models", timeout=4.0).status_code == 200, f"llama.cpp {api}"
+        return httpx.get(api + "/models", timeout=1.5).status_code == 200, f"llama.cpp {api}"
     except Exception:
         return False, f"llama.cpp {api}"
 
