@@ -369,9 +369,13 @@ def run() -> None:
 
 
 def main_exe() -> None:
-    """Entry point for the CYBERIANT.exe launcher: no args -> console; args -> CLI."""
+    """Entry point for the CYBERIANT.exe launcher: no args -> full app (ensures the
+    model engine + Ollama are up, then the console); args -> CLI."""
     if len(sys.argv) > 1:
         from .cli import app
         app()
     else:
-        run()
+        # Route the bare launcher through serve so the engine + embeddings backend
+        # are started/verified (not just the console, which would show OFFLINE).
+        from .serve import serve
+        raise SystemExit(serve([]))

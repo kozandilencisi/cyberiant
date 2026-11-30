@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, dist, llm
+from . import config, dist, llm, ollama
 
 
 def _bind_host() -> str:
@@ -124,6 +124,37 @@ def _start_engine(profile: dict, host: str):
     return None, None, False
 
 
+def _start_via_script(profile: dict, host: str, warmup: int = 90) -> bool:
+    """Fallback for custom / always-on installs that start the model server with
+    their own scripts/start-*.cmd (no bundled engine/ folder). Launches it
+    DETACHED (so it keeps running like an always-on service) and waits for
+    :8080 to go healthy. Returns True if the engine is up. No-op (False) when the
+    launch script doesn't exist — e.g. the portable build, which uses engine/."""
+    launch = str(profile.get("launch") or "")
+    script = Path(launch)
+    if not launch or not script.exists():
+        return False
+    print(f"-> starting the model engine via {script.name} ...")
+    logs = dist.install_root() / "logs"; logs.mkdir(parents=True, exist_ok=True)
+    try:
+        out = open(logs / "engine-script.log", "ab")
+        flags = 0
+        if os.name == "nt":
+            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(["cmd", "/c", str(script)], stdout=out, stderr=out,
+                         cwd=str(script.parent), creationflags=flags)
+    except Exception as e:  # noqa: BLE001
+        print(f"   ! could not run {script.name}: {e}")
+        return False
+    for _ in range(max(warmup, 10)):
+        if _healthy(host):
+            print(f"   [ok] model engine is serving on {host}:8080")
+            return True
+        time.sleep(1.0)
+    print(f"   ! engine via {script.name} did not become healthy in time (see logs/engine-script.log).")
+    return False
+
+
 def serve(argv: list[str] | None = None) -> int:
     argv = argv or []
     root = dist.install_root()
@@ -145,31 +176,51 @@ def serve(argv: list[str] | None = None) -> int:
     profile = llm.MODEL_PROFILES[key]
     host = _bind_host()
 
-    # 2/3) start + supervise the engine
-    proc, exe, used_gpu = _start_engine(profile, host)
-    if proc is None:
-        print("   ! could not start the inference engine (engine/llama-server.exe).")
-        return 1
+    # 2) EMBEDDINGS — make sure Ollama (the embedding backend) is online, starting
+    #    it if needed. Non-fatal: the console still opens, but retrieval/embeddings
+    #    stay limited until it is up.
+    print("-> checking embeddings backend (Ollama)...")
+    if not ollama.ensure_running(log=print):
+        print("   ! embeddings are OFFLINE — retrieval will be limited until Ollama is up.")
+
+    # 3) INFERENCE ENGINE — reuse an engine already serving on :8080, else start
+    #    one (Vulkan GPU first, CPU fallback) and wait until it is healthy.
+    managed: subprocess.Popen | None = None
+    exe = None
+    used_gpu = False
+    if _healthy(host):
+        print(f"-> inference engine already live on {host}:8080 (reusing it)")
+    else:
+        managed, exe, used_gpu = _start_engine(profile, host)
+        if managed is None and _start_via_script(profile, host):
+            pass  # a custom/always-on install started it via its own script (external)
+        elif managed is None:
+            print("   ! could not start the model engine.")
+            print("     Portable build: see logs/llama-server.log, or re-run 'Install CYBERIANT.bat'.")
+            print("     Custom install: start your model server on :8080, then relaunch.")
+            return 1
 
     stop = threading.Event()
 
     def supervisor():
-        nonlocal proc
+        nonlocal managed
         while not stop.is_set():
-            if proc.poll() is not None and not stop.is_set():
+            if managed is not None and managed.poll() is not None and not stop.is_set():
                 print("\n[supervisor] engine stopped; relaunching...")
                 np = _try_launch(exe, profile, gpu=used_gpu, host=host, warmup=60)
                 if np is None:
                     np = _try_launch(_server_exe(), profile, gpu=False, host=host, warmup=60)
                 if np is not None:
-                    proc = np
+                    managed = np
                 else:
                     time.sleep(5)
             time.sleep(2)
 
-    threading.Thread(target=supervisor, daemon=True).start()
+    # Only supervise an engine WE started; never babysit (or kill) a reused one.
+    if managed is not None:
+        threading.Thread(target=supervisor, daemon=True).start()
 
-    # 4) interactive console (foreground, in-process); when it exits, stop the engine.
+    # 4) interactive console (foreground, in-process); stop OUR engine on exit.
     print("-> launching console...\n")
     try:
         from . import console as _console
@@ -178,8 +229,9 @@ def serve(argv: list[str] | None = None) -> int:
         pass
     finally:
         stop.set()
-        try:
-            proc.terminate()
-        except Exception:
-            pass
+        if managed is not None:
+            try:
+                managed.terminate()
+            except Exception:
+                pass
     return 0

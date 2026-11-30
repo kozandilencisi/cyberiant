@@ -4,6 +4,12 @@ independent — any installed model can use the same accumulated knowledge.
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
 import httpx
 
 from . import config
@@ -91,3 +97,68 @@ def embed(text, model: str | None = None, timeout: float = 120.0):
     r = httpx.post(_host() + "/api/embeddings", json={"model": model, "prompt": one}, timeout=timeout)
     r.raise_for_status()
     return r.json().get("embedding", [])
+
+
+def _find_ollama() -> str | None:
+    """Locate the ollama executable (PATH first, then the usual Windows installs)."""
+    exe = shutil.which("ollama")
+    if exe:
+        return exe
+    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles"),
+                 os.environ.get("ProgramW6432"), os.environ.get("ProgramFiles(x86)")):
+        if not base:
+            continue
+        for rel in ("Programs/Ollama/ollama.exe", "Ollama/ollama.exe"):
+            p = Path(base) / rel
+            if p.exists():
+                return str(p)
+    return None
+
+
+def ensure_running(*, embed_model: str | None = None, pull_embed: bool = True,
+                   timeout: float = 25.0, log=print) -> bool:
+    """Make sure the local Ollama server (the embeddings backend) is up — starting
+    it if it is offline — and that the embedding model is present. Returns True if
+    Ollama is reachable at the end.
+
+    Starting the server is a purely local action (no egress). The embed-model pull
+    is skipped when the model is already present or when internet is disabled
+    (security.allow_internet = false), so air-gapped installs are respected.
+    """
+    if not health():
+        exe = _find_ollama()
+        if not exe:
+            log("   ! Ollama not found. Re-run 'Install CYBERIANT.bat' to install it.")
+            return False
+        log("-> starting Ollama (embeddings backend)...")
+        try:
+            flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW (run hidden)
+            subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, creationflags=flags)
+        except Exception as e:  # noqa: BLE001
+            log(f"   ! could not start Ollama: {e}")
+            return False
+        deadline = time.time() + timeout
+        while time.time() < deadline and not health():
+            time.sleep(0.6)
+        if not health():
+            log("   ! Ollama did not come online in time (check Ollama's own logs).")
+            return False
+        log("   [ok] Ollama serving on 127.0.0.1:11434")
+
+    if pull_embed:
+        em = embed_model or str(config.get("llm.embed_model", "nomic-embed-text"))
+        if not has_model(em):
+            allow_net = str(config.get("security.allow_internet", True)).strip().lower() in ("1", "true", "yes", "on")
+            exe = _find_ollama()
+            if allow_net and exe:
+                log(f"-> fetching embedding model '{em}' (first run only)...")
+                try:
+                    subprocess.run([exe, "pull", em], timeout=1800)
+                except Exception as e:  # noqa: BLE001
+                    log(f"   ! could not pull {em}: {e}")
+        if has_model(em):
+            log(f"   [ok] embedding model '{em}' ready")
+        else:
+            log(f"   ! embedding model '{em}' not present yet (embeddings limited).")
+    return health()
