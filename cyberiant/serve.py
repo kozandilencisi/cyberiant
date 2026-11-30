@@ -24,6 +24,85 @@ from pathlib import Path
 
 from . import config, dist, llm, ollama
 
+# ── Lifecycle: tie engine processes to THIS process ──────────────────────────
+# A Windows Job Object with KILL_ON_JOB_CLOSE kills every assigned process when
+# our handle closes — i.e. when CYBERIANT exits, even on a hard window-close or
+# crash. Engines are also launched hidden (CREATE_NO_WINDOW) and tree-killed on a
+# clean exit, so llama.cpp always starts in the background and closes with us.
+_JOB = None
+
+
+def _ensure_job():
+    global _JOB
+    if _JOB is not None or os.name != "nt":
+        return _JOB
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+
+        class _BLI(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64),
+                        ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD),
+                        ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t),
+                        ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t),
+                        ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class _IOC(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_uint64), ("b", ctypes.c_uint64), ("c", ctypes.c_uint64),
+                        ("d", ctypes.c_uint64), ("e", ctypes.c_uint64), ("f", ctypes.c_uint64)]
+
+        class _ELI(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", _BLI), ("IoInfo", _IOC),
+                        ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _ELI()
+        info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+        _JOB = job
+    except Exception:
+        _JOB = None
+    return _JOB
+
+
+def _assign_job(pid: int) -> None:
+    job = _ensure_job()
+    if not job or os.name != "nt":
+        return
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x0100 | 0x0001, False, pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if h:
+            k32.AssignProcessToJobObject(job, h)
+            k32.CloseHandle(h)
+    except Exception:
+        pass
+
+
+def _kill_tree(p) -> None:
+    """Kill a launched engine and its children (llama-server under cmd)."""
+    if p is None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        else:
+            p.terminate()
+    except Exception:
+        pass
+
 
 def _bind_host() -> str:
     # Honour config.security.bind_host; refuse 0.0.0.0 unless explicitly opted in.
@@ -87,11 +166,13 @@ def _try_launch(exe: Path, profile: dict, *, gpu: bool, host: str, warmup: int) 
     logs = dist.install_root() / "logs"; logs.mkdir(parents=True, exist_ok=True)
     out = open(logs / "llama-server.log", "ab")
     try:
+        flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW (hidden background)
         p = subprocess.Popen(_build_cmd(exe, profile, gpu=gpu, host=host),
-                             stdout=out, stderr=out, cwd=str(exe.parent))
+                             stdout=out, stderr=out, cwd=str(exe.parent), creationflags=flags)
     except Exception as e:
         print(f"   ! could not start {exe.parent.name} engine: {e}")
         return None
+    _assign_job(p.pid)
     label = f"engine ({'GPU/Vulkan' if gpu else 'CPU'})"
     print(f"-> starting {label}; loading model (first load can take ~30-60s)...")
     for _ in range(max(warmup, 10)):
@@ -124,35 +205,39 @@ def _start_engine(profile: dict, host: str):
     return None, None, False
 
 
-def _start_via_script(profile: dict, host: str, warmup: int = 90) -> bool:
+def _start_via_script(profile: dict, host: str, warmup: int = 90) -> subprocess.Popen | None:
     """Fallback for custom / always-on installs that start the model server with
-    their own scripts/start-*.cmd (no bundled engine/ folder). Launches it
-    DETACHED (so it keeps running like an always-on service) and waits for
-    :8080 to go healthy. Returns True if the engine is up. No-op (False) when the
+    their own scripts/start-*.cmd (no bundled engine/ folder). Runs it HIDDEN in
+    the background and returns the process so serve() can supervise it and kill it
+    (whole tree, via the Job Object) when CYBERIANT exits. No-op (None) when the
     launch script doesn't exist — e.g. the portable build, which uses engine/."""
     launch = str(profile.get("launch") or "")
     script = Path(launch)
     if not launch or not script.exists():
-        return False
-    print(f"-> starting the model engine via {script.name} ...")
+        return None
+    print(f"-> starting the model engine via {script.name} (background) ...")
     logs = dist.install_root() / "logs"; logs.mkdir(parents=True, exist_ok=True)
     try:
         out = open(logs / "engine-script.log", "ab")
-        flags = 0
-        if os.name == "nt":
-            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(["cmd", "/c", str(script)], stdout=out, stderr=out,
-                         cwd=str(script.parent), creationflags=flags)
+        flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW (hidden)
+        p = subprocess.Popen(["cmd", "/c", str(script)], stdout=out, stderr=out,
+                             cwd=str(script.parent), creationflags=flags)
     except Exception as e:  # noqa: BLE001
         print(f"   ! could not run {script.name}: {e}")
-        return False
+        return None
+    _assign_job(p.pid)
     for _ in range(max(warmup, 10)):
         if _healthy(host):
             print(f"   [ok] model engine is serving on {host}:8080")
-            return True
+            return p
+        if p.poll() is not None:  # launcher exited (maybe spun a detached server)
+            break
         time.sleep(1.0)
+    if _healthy(host):
+        return p
     print(f"   ! engine via {script.name} did not become healthy in time (see logs/engine-script.log).")
-    return False
+    _kill_tree(p)
+    return None
 
 
 def serve(argv: list[str] | None = None) -> int:
@@ -188,13 +273,15 @@ def serve(argv: list[str] | None = None) -> int:
     managed: subprocess.Popen | None = None
     exe = None
     used_gpu = False
+    via_script = False
     if _healthy(host):
         print(f"-> inference engine already live on {host}:8080 (reusing it)")
     else:
         managed, exe, used_gpu = _start_engine(profile, host)
-        if managed is None and _start_via_script(profile, host):
-            pass  # a custom/always-on install started it via its own script (external)
-        elif managed is None:
+        if managed is None:
+            managed = _start_via_script(profile, host)   # custom / always-on installs
+            via_script = managed is not None
+        if managed is None:
             print("   ! could not start the model engine.")
             print("     Portable build: see logs/llama-server.log, or re-run 'Install CYBERIANT.bat'.")
             print("     Custom install: start your model server on :8080, then relaunch.")
@@ -202,25 +289,32 @@ def serve(argv: list[str] | None = None) -> int:
 
     stop = threading.Event()
 
+    def _relaunch():
+        if via_script:
+            return _start_via_script(profile, host, warmup=60)
+        np = _try_launch(exe, profile, gpu=used_gpu, host=host, warmup=60)
+        if np is None:
+            np = _try_launch(_server_exe(), profile, gpu=False, host=host, warmup=60)
+        return np
+
     def supervisor():
         nonlocal managed
         while not stop.is_set():
             if managed is not None and managed.poll() is not None and not stop.is_set():
                 print("\n[supervisor] engine stopped; relaunching...")
-                np = _try_launch(exe, profile, gpu=used_gpu, host=host, warmup=60)
-                if np is None:
-                    np = _try_launch(_server_exe(), profile, gpu=False, host=host, warmup=60)
+                np = _relaunch()
                 if np is not None:
                     managed = np
                 else:
                     time.sleep(5)
             time.sleep(2)
 
-    # Only supervise an engine WE started; never babysit (or kill) a reused one.
+    # We own the engine WE started: supervise it, and close it with CYBERIANT.
     if managed is not None:
         threading.Thread(target=supervisor, daemon=True).start()
 
-    # 4) interactive console (foreground, in-process); stop OUR engine on exit.
+    # 4) interactive console (foreground, in-process). On exit, kill the whole
+    #    engine process tree so llama.cpp always closes together with CYBERIANT.
     print("-> launching console...\n")
     try:
         from . import console as _console
@@ -229,9 +323,5 @@ def serve(argv: list[str] | None = None) -> int:
         pass
     finally:
         stop.set()
-        if managed is not None:
-            try:
-                managed.terminate()
-            except Exception:
-                pass
+        _kill_tree(managed)
     return 0
