@@ -1649,6 +1649,134 @@ def learn_mitre() -> None:
                   f"({r['tactics']} tactics + {r['techniques']} techniques in seed).")
 
 
+# ── OPS — scope-gated offensive operations for AUTHORISED engagements ─────────
+ops_app = typer.Typer(no_args_is_help=True,
+                      help="Offensive ops: scope-gated tool orchestration for AUTHORISED engagements.")
+app.add_typer(ops_app, name="ops")
+
+
+def _ops_approve(cmd: str, destructive: bool) -> bool:
+    tag = "[bold red]DESTRUCTIVE[/] " if destructive else ""
+    console.print(f"  {tag}run: [cyan]{escape(cmd)}[/]")
+    try:
+        return typer.confirm("  execute this?", default=not destructive)
+    except Exception:
+        return False
+
+
+@ops_app.command("new")
+def ops_new(name: str = typer.Argument(...), goal: str = typer.Option("", "--goal", "-g"),
+            scope: list[str] = typer.Option(None, "--scope", "-s", help="authorised target(s)")) -> None:
+    """Create an engagement (optionally with goal + authorised scope)."""
+    from . import investigation as inv
+    eid = inv.create_engagement(name, goal=goal, scope=list(scope or []))
+    tail = (f"  scope: {', '.join(scope)}" if scope else
+            "  [yellow](no scope yet — set one before running tools)[/]")
+    console.print(f"[green]engagement #{eid}[/] '{escape(name)}' created" + tail)
+
+
+@ops_app.command("list")
+def ops_list() -> None:
+    """List engagements."""
+    from . import investigation as inv
+    t = Table(title="Engagements", header_style="bold cyan")
+    for c in ("#", "name", "goal", "status"):
+        t.add_column(c)
+    for e in inv.list_engagements():
+        t.add_row(str(e["id"]), e["name"], (e.get("goal") or "")[:48], e["status"])
+    console.print(t)
+
+
+@ops_app.command("scope")
+def ops_scope(eid: int = typer.Argument(...),
+              targets: list[str] = typer.Argument(None, help="hosts/domains/CIDRs; omit to list")) -> None:
+    """Show or add authorised scope for an engagement (default-deny)."""
+    from . import ops
+    if not targets:
+        cur = ops.get_scope(eid)
+        console.print(f"scope #{eid}: " + (", ".join(cur) if cur else "[yellow](empty — all targets denied)[/]"))
+        return
+    console.print("[yellow]Only add targets you OWN or are AUTHORISED IN WRITING to test.[/]")
+    if not typer.confirm(f"Confirm you are authorised to test: {', '.join(targets)}", default=False):
+        console.print("Aborted."); raise typer.Exit(1)
+    console.print(f"[green]scope #{eid}[/]: {', '.join(ops.add_scope(eid, list(targets)))}")
+
+
+@ops_app.command("tools")
+def ops_tools() -> None:
+    """List the pentest tools ops can orchestrate + whether each is installed."""
+    from . import ops
+    t = Table(title="Ops tool catalogue", header_style="bold cyan")
+    for c in ("tool", "phase", "installed", "description"):
+        t.add_column(c)
+    for r in ops.catalogue():
+        name = r["tool"] + (" [red](destructive)[/]" if r["destructive"] else "")
+        t.add_row(name, r["phase"], "[green]yes[/]" if r["installed"] else "[dim]no[/]", r["desc"])
+    console.print(t)
+
+
+@ops_app.command("run")
+def ops_run(eid: int = typer.Argument(...), tool: str = typer.Argument(...), target: str = typer.Argument(...),
+            extra: str = typer.Option("", "--args", help="extra flags"),
+            wordlist: str = typer.Option("", "--wordlist"),
+            yes: bool = typer.Option(False, "--yes", "-y", help="skip the per-command confirm")) -> None:
+    """Run ONE tool against an IN-SCOPE target; records the output as evidence."""
+    from . import ops
+    db.init_db()
+    try:
+        res = ops.run_tool(eid, tool, target, extra=extra, wordlist=wordlist,
+                           approve=(None if yes else _ops_approve))
+    except ops.ScopeError as e:
+        console.print(f"[red]SCOPE[/] {e}"); raise typer.Exit(2)
+    except ValueError as e:
+        console.print(f"[yellow]{e}[/]"); raise typer.Exit(1)
+    if not res.get("ok"):
+        console.print(f"[yellow]{res.get('error') or ('skipped' if res.get('skipped') else 'failed')}[/]"); return
+    console.print(f"[green]ok[/] recorded as fact #{res['fact_id']}\n")
+    console.print(res["output"][:4000], markup=False)
+
+
+@ops_app.command("auto")
+def ops_auto(eid: int = typer.Argument(...), max_steps: int = typer.Option(6, "--max-steps"),
+             yes: bool = typer.Option(False, "--yes", "-y", help="auto-approve non-destructive steps")) -> None:
+    """Autonomous loop: the local model proposes the next in-scope tool action, you
+    approve, it runs, evidence is recorded — repeat until the objective is met."""
+    from . import ops
+    db.init_db()
+    if not llm.health()[0]:
+        console.print("[red]model engine offline[/] (:8080) — start CYBERIANT first."); raise typer.Exit(1)
+    eng = ops._engagement(eid)
+    if not eng["scope"]:
+        console.print(f"[red]no scope set[/] — authorise targets first:  ops scope {eid} <target>"); raise typer.Exit(1)
+    console.print(f"[bold red]ops auto[/] #{eid} — scope: {', '.join(eng['scope'])}")
+    for step in range(1, max_steps + 1):
+        console.print(f"\n[bold]— step {step}/{max_steps} — planning…[/]")
+        p = ops.plan_next(eid)
+        if p["done"] or not p["tool"]:
+            console.print(f"[green]planner: done[/] ({escape(p.get('reason', ''))})"); break
+        console.print(f"  proposed [cyan]{p['tool']}[/] -> {escape(p['target'])}  [dim]{escape(p.get('reason', ''))}[/]")
+        if not ops.in_scope(eid, p["target"]):
+            console.print(f"  [yellow]skip: {escape(p['target'])} out of scope[/]"); continue
+
+        def _appr(cmd, destr):
+            if yes and not destr:
+                console.print(f"  [dim]auto-run:[/] {escape(cmd)}"); return True
+            return _ops_approve(cmd, destr)
+        try:
+            res = ops.run_tool(eid, p["tool"], p["target"], extra=p.get("args", ""), approve=_appr)
+        except (ops.ScopeError, ValueError) as e:
+            console.print(f"  [yellow]{e}[/]"); continue
+        console.print(f"  [green]ok[/] -> fact #{res['fact_id']}" if res.get("ok")
+                      else f"  [yellow]{res.get('error') or 'skipped'}[/]")
+
+
+@ops_app.command("overview")
+def ops_overview(eid: int = typer.Argument(...)) -> None:
+    """Show the engagement graph (goals / facts / findings / coverage)."""
+    from . import investigation as inv
+    console.print_json(data=inv.overview(eid))
+
+
 @app.command()
 def agent(
     goal: str = typer.Argument(..., help="what to accomplish on an OWNED / authorised system"),
