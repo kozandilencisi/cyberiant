@@ -209,6 +209,8 @@ def ask(
     k: int = typer.Option(6, "-k", help="How many knowledge chunks to retrieve."),
     sources: bool = typer.Option(False, "--sources/--no-sources",
                                  help="Also print the list of retrieved sources (off by default)."),
+    deep: bool = typer.Option(False, "--deep",
+                              help="Decompose into sub-questions + map-reduce retrieve (better recall)."),
 ) -> None:
     """Answer a question using the brain (retrieval-augmented) via the active chat model."""
     from . import retrieval
@@ -217,7 +219,11 @@ def ask(
     if not ok:
         console.print(f"[red]chat backend unreachable:[/] {label}")
         raise typer.Exit(1)
-    hits = retrieval.search(question, k=k)
+    if deep:
+        from . import reasoning
+        hits = reasoning.deep_retrieve(question, k=k)
+    else:
+        hits = retrieval.search(question, k=k)
     from . import episodic, prompts
     episodic.record_last_answer(question, [h["id"] for h in hits])
     context, _nonce = prompts.frame_context(hits)   # nonce-framed = injection-hardened
