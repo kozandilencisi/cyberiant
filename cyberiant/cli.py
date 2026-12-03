@@ -1784,6 +1784,33 @@ def ops_overview(eid: int = typer.Argument(...)) -> None:
 
 
 @app.command()
+def scan(
+    path: str = typer.Argument(..., help="file or directory to scan for leaked secrets"),
+    engagement: int = typer.Option(0, "--engagement", "-e", help="record hits as findings in this engagement"),
+) -> None:
+    """Scan files/dirs for leaked credentials (regex + entropy) — fully offline, redacted."""
+    from pathlib import Path as _P
+    from . import secrets_scan as ss
+    hits = ss.scan_path(_P(path))
+    if not hits:
+        console.print("[green]no secrets detected[/]"); return
+    t = Table(title=f"Potential secrets in {escape(path)}", header_style="bold red")
+    for c in ("file", "line", "rule", "match", "entropy"):
+        t.add_column(c)
+    for h in hits[:200]:
+        t.add_row(_P(h.get("file", path)).name, str(h["line"]), h["rule"], h["match"], str(h["entropy"]))
+    console.print(t)
+    console.print(f"[yellow]{len(hits)} potential secret(s)[/] (values redacted).")
+    if engagement:
+        from . import investigation as inv
+        for h in hits:
+            inv.add_finding(engagement, "secret-leak", "high",
+                            f"{h['rule']} in {_P(h.get('file', '')).name}:{h['line']} ({h['match']})",
+                            evidence=f"entropy={h['entropy']}")
+        console.print(f"[green]recorded {len(hits)} finding(s) in engagement #{engagement}[/]")
+
+
+@app.command()
 def agent(
     goal: str = typer.Argument(..., help="what to accomplish on an OWNED / authorised system"),
     max_steps: int = typer.Option(8, "--max-steps"),
