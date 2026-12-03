@@ -70,10 +70,16 @@ def is_destructive(cmd: str) -> bool:
 
 
 def plan(goal: str, history: list[dict], context: str) -> dict:
+    from . import prompts
     hist = "\n".join(f"$ {h['command']}\n{(h['output'] or '')[:1200]}" for h in history[-4:])
-    user = (f"GOAL: {goal}\n\nRELEVANT KNOWLEDGE (from your brain):\n{context[:2500]}\n\n"
-            f"PREVIOUS STEPS:\n{hist or '(none yet)'}\n\nPropose the next step.")
-    out = llm.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+    # Brain chunks AND previous command output are untrusted -> nonce-frame both so
+    # injected text cannot steer the agent into proposing an attacker's command.
+    framed, nonce = prompts.frame_text(
+        f"RELEVANT KNOWLEDGE (from your brain):\n{context[:2500]}\n\n"
+        f"PREVIOUS STEP OUTPUT:\n{hist or '(none yet)'}")
+    user = f"GOAL: {goal}\n\n{framed}\n\nPropose the next step."
+    system = SYSTEM + "\n\n" + prompts.injection_guard(nonce)
+    out = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
                    max_tokens=400)
     return _parse(out.get("content") or "")
 

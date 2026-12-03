@@ -234,9 +234,12 @@ def research_topic(objective: str, *, depth: int | None = None, budget: int | No
             from . import llm
             ctx = "\n".join(f"- ({f['source_class']}/{f.get('credibility','')}) {f['title']}: {f['snippet']}"
                             for f in findings[:10])
+            from . import prompts as _prompts
+            framed, _nonce = _prompts.frame_text(ctx)   # web snippets are untrusted
             msgs = [{"role": "system", "content": "You are a security research analyst. Summarise ONLY from the "
-                     "provided sources; never invent CVEs or facts; note disagreements; cite source classes."},
-                    {"role": "user", "content": f"Topic: {objective}\nSources:\n{ctx}\n\n"
+                     "provided sources; never invent CVEs or facts; note disagreements; cite source classes. "
+                     + _prompts.injection_guard(_nonce)},
+                    {"role": "user", "content": f"Topic: {objective}\nSources:\n{framed}\n\n"
                      "Write a concise technical synthesis (5-8 sentences)."}]
             out = llm.chat(msgs, max_tokens=600)
             llm_summary = (out.get("content") or "").strip()
