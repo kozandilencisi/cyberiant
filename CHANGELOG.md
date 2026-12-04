@@ -3,9 +3,9 @@
 All notable changes to CYBERIANT are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.0.1] — 2026-12-05
 
-### Security — pre-publish hardening
+### Security — hardening (audited, each finding independently verified)
 - **ops: closed a scope-gate bypass / argument-injection** (`ops.py`). Tool
   targets, wordlists and extra flags are validated before any command is built
   (no whitespace/control chars, no leading `-`); file/script/exec/output flags are
@@ -32,6 +32,13 @@ This project adheres to [Semantic Versioning](https://semver.org).
 - **model download supports SHA-256 verification** (`dist.py`): when a model
   profile pins a hash it is verified full-file and fails closed; the magic-byte
   check is now correctly labelled a presence pre-filter, not an integrity check.
+- **models pinned to immutable HuggingFace commits + SHA-256** (`llm.py` + `dist.py`):
+  chat models download from pinned commit refs and are hash-verified full-file
+  (fail-closed) against their published digests, so a mutated/compromised upstream
+  artifact is refused.
+- **one-line installer pins + verifies the release** (`install.ps1`): it fetches the
+  pinned release tag and checks the archive's SHA-256 before extracting, refusing a
+  tampered or wrong asset.
 
 ### Added
 - `security.allow_lan` documented in `config.example.toml` (LAN exposure is opt-in
@@ -86,4 +93,5 @@ First public release.
 - No credentials stored; optional API tokens are read from the environment at
   call time and never written to disk or logged.
 
+[1.0.1]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.1
 [1.0.0]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.0

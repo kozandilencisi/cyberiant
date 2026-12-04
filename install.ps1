@@ -13,8 +13,9 @@
   second powershell.exe, which some antivirus blocks with "Access is denied". Use the
   short 'irm ... | iex' form when you are already in PowerShell.
 
-  It downloads the latest release, unpacks it to %LOCALAPPDATA%\CYBERIANT, and
-  runs first-run setup (which downloads the AI model + embedding backend).
+  It downloads a PINNED release, verifies the archive's SHA-256 before unpacking
+  it to %LOCALAPPDATA%\CYBERIANT, then runs first-run setup (which downloads the
+  AI model + embedding backend; the model itself is hash-verified too).
 
   Antivirus note: CYBERIANT is an uncensored security tool, so Defender/SmartScreen
   may flag it (a FALSE POSITIVE). If a file is blocked, re-run in an ADMIN PowerShell
@@ -22,6 +23,7 @@
 
   Override defaults with env vars before running:
     $env:CYBERIANT_REPO        = "kozandilencisi/cyberiant"  # repo to pull from
+    $env:CYBERIANT_TAG         = "v1.0.1"  # release tag (opts out of the pinned hash check)
     $env:CYBERIANT_DIR         = "C:\CYBERIANT"              # where to install
     $env:CYBERIANT_NO_FIRSTRUN = "1"   # unpack only; skip the AI-model download
     $env:CYBERIANT_NO_SHORTCUT = "1"   # don't create a Desktop shortcut
@@ -34,6 +36,16 @@ $Repo = if ($env:CYBERIANT_REPO) { $env:CYBERIANT_REPO } else { 'kozandilencisi/
 $Dest = if ($env:CYBERIANT_DIR)  { $env:CYBERIANT_DIR }  else { Join-Path $env:LOCALAPPDATA 'CYBERIANT' }
 $SkipFirstRun = [bool]$env:CYBERIANT_NO_FIRSTRUN
 $NoShortcut   = [bool]$env:CYBERIANT_NO_SHORTCUT
+
+# --- supply-chain pinning ---------------------------------------------------
+# This installer is PINNED to one release: with the default repo and tag it
+# fetches that exact release and verifies the archive's SHA-256 before trusting
+# it, so a tampered or swapped asset is refused rather than extracted+run.
+# Overriding the repo OR the tag opts out of the hash check (the hash is specific
+# to this build); an override of the tag alone still fetches by tag.
+$Tag = if ($env:CYBERIANT_TAG) { $env:CYBERIANT_TAG } else { 'v1.0.1' }
+$Pinned = (-not $env:CYBERIANT_REPO) -and (-not $env:CYBERIANT_TAG)
+$ExpectedSha256 = '982dbe4f5269c1900579e91f56327f759817136a2a0f554630281b86132ff519'   # SHA-256 of CYBERIANT-Setup-v1.0.1.tar.xz
 
 function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
 
@@ -81,17 +93,39 @@ if ($IsAdmin) {
 }
 
 try {
-  # 1. locate the latest release's Setup archive -----------------------------
-  Say "-> finding the latest release..."
-  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" `
-         -Headers @{ 'User-Agent' = 'cyberiant-installer'; 'Accept' = 'application/vnd.github+json' }
+  # 1. locate the release's Setup archive ------------------------------------
+  $ghHdr = @{ 'User-Agent' = 'cyberiant-installer'; 'Accept' = 'application/vnd.github+json' }
+  if ($Pinned -or $env:CYBERIANT_TAG) {
+    Say "-> finding release $Tag of $Repo..."
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$Tag" -Headers $ghHdr
+  } else {
+    Say "-> finding the latest release of $Repo..."
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $ghHdr
+  }
   $asset = $rel.assets | Where-Object { $_.name -like 'CYBERIANT-Setup*.tar.xz' } | Select-Object -First 1
-  if (-not $asset) { throw "No 'CYBERIANT-Setup*.tar.xz' asset found in the latest release of $Repo" }
+  if (-not $asset) { throw "No 'CYBERIANT-Setup*.tar.xz' asset found in release $($rel.tag_name) of $Repo" }
 
   $tmp = Join-Path $env:TEMP $asset.name
   if ($IsAdmin) { Add-AvExclusion $tmp }
   Say ("-> downloading {0} ({1} MB)..." -f $asset.name, [math]::Round($asset.size / 1MB))
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing
+
+  # 1b. verify the archive's SHA-256 BEFORE extracting (pinned installs only) -
+  # On the default (pinned) path we know exactly which bytes to expect, so we
+  # refuse to unpack+run anything else — a swapped/tampered release asset, a
+  # truncated download, or a MITM'd transfer all fail closed here.
+  if ($Pinned -and $ExpectedSha256 -and $ExpectedSha256 -notmatch '__') {
+    Say "-> verifying download integrity (SHA-256)..."
+    $got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToUpperInvariant()
+    $want = $ExpectedSha256.ToUpperInvariant()
+    if ($got -ne $want) {
+      Remove-Item $tmp -ErrorAction SilentlyContinue
+      throw "SHA-256 mismatch for $($asset.name): expected $want but got $got. Refusing to extract a possibly-tampered archive. (If you deliberately want a different build, set `$env:CYBERIANT_TAG to its tag to skip this pinned check.)"
+    }
+    Say "   [ok] integrity verified: $got" DarkGray
+  } elseif ($Pinned) {
+    Say "   [!] no pinned SHA-256 embedded - skipping integrity check." Yellow
+  }
 
   # 2. extract (Windows' built-in tar unpacks .tar.xz on Win10 1803+ / 11) ----
   if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
