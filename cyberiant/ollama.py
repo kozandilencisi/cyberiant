@@ -19,6 +19,20 @@ def _host() -> str:
     return str(config.get("llm.ollama_host", "http://127.0.0.1:11434")).rstrip("/")
 
 
+def _bind() -> str:
+    """host:port Ollama should bind to when WE start it. Loopback unless the user
+    explicitly opts into LAN (security.allow_lan) — mirrors serve._bind_host, so a
+    stray global OLLAMA_HOST=0.0.0.0 can't silently expose the embeddings backend."""
+    from urllib.parse import urlsplit
+    u = urlsplit(_host())
+    host = u.hostname or "127.0.0.1"
+    port = u.port or 11434
+    allow_lan = str(config.get("security.allow_lan", False)).strip().lower() in ("1", "true", "yes", "on")
+    if host in ("0.0.0.0", "::") and not allow_lan:
+        host = "127.0.0.1"
+    return f"{host}:{port}"
+
+
 def health(timeout: float = 1.2) -> bool:
     try:
         return httpx.get(_host() + "/api/tags", timeout=timeout).status_code == 200
@@ -130,11 +144,14 @@ def ensure_running(*, embed_model: str | None = None, pull_embed: bool = True,
         if not exe:
             log("   ! Ollama not found. Re-run 'Install CYBERIANT.bat' to install it.")
             return False
+        bind = _bind()
         log("-> starting Ollama (embeddings backend)...")
         try:
             flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW (run hidden)
+            env = os.environ.copy()
+            env["OLLAMA_HOST"] = bind   # explicit bind — don't inherit a stray OLLAMA_HOST
             subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=flags)
+                             stderr=subprocess.DEVNULL, creationflags=flags, env=env)
         except Exception as e:  # noqa: BLE001
             log(f"   ! could not start Ollama: {e}")
             return False
@@ -144,7 +161,7 @@ def ensure_running(*, embed_model: str | None = None, pull_embed: bool = True,
         if not health():
             log("   ! Ollama did not come online in time (check Ollama's own logs).")
             return False
-        log("   [ok] Ollama serving on 127.0.0.1:11434")
+        log(f"   [ok] Ollama serving on {bind}")
 
     if pull_embed:
         em = embed_model or str(config.get("llm.embed_model", "nomic-embed-text"))

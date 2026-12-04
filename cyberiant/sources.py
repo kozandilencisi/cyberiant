@@ -42,7 +42,7 @@ SOURCES: list[dict] = [
          credibility="high", source_class="academic"),
 ]
 
-ARXIV_API = "http://export.arxiv.org/api/query"
+ARXIV_API = "https://export.arxiv.org/api/query"
 _CRED_CONF = {"high": 0.7, "medium-high": 0.6, "medium": 0.5, "low": 0.4}
 
 

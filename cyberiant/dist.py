@@ -16,6 +16,7 @@ Responsibilities:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -84,6 +85,9 @@ def human(n: float) -> str:
 
 
 def _valid_gguf(path: Path, min_bytes: int = 100_000_000) -> bool:
+    """Cheap presence pre-filter (size + GGUF magic bytes) — NOT an integrity
+    check. Cryptographic integrity is verified separately via _sha256_file when a
+    model profile pins an expected `sha256`."""
     try:
         if not path.exists() or path.stat().st_size < min_bytes:
             return False
@@ -93,15 +97,26 @@ def _valid_gguf(path: Path, min_bytes: int = 100_000_000) -> bool:
         return False
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def model_present(key: str) -> bool:
     return _valid_gguf(model_path(key))
 
 
 # ── Resumable downloader with progress + mirror fallback ─────────────────────
 def download(url: str, dest: Path, *, mirror: str | None = None,
-             label: str = "", approx: int = 0) -> bool:
+             label: str = "", approx: int = 0,
+             sha256: str | None = None, sha256_mirror: str | None = None) -> bool:
     """Download `url` to `dest`, resuming a prior .part if present. Returns True
-    on success. Falls back to `mirror` once if the primary fails."""
+    on success. Falls back to `mirror` once if the primary fails. When a known-good
+    `sha256` is pinned for the source, the full file is hash-verified and the
+    download is refused (fail-closed) on mismatch."""
     import httpx
 
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -147,12 +162,25 @@ def download(url: str, dest: Path, *, mirror: str | None = None,
         sys.stderr.write(f"\n   ! download failed: {e}\n")
         if mirror:
             sys.stderr.write(f"   -> trying mirror...\n")
-            return download(mirror, dest, mirror=None, label=label, approx=approx)
+            return download(mirror, dest, mirror=None, label=label, approx=approx,
+                            sha256=sha256_mirror)
         return False
 
+    # Cheap presence pre-filter (header + size) — not an integrity guarantee.
     if dest.name.endswith(".gguf") and not _valid_gguf(part):
-        sys.stderr.write("   ! integrity check failed (not a valid GGUF); keeping .part for resume\n")
+        sys.stderr.write("   ! downloaded file is not a valid GGUF (corrupt/partial); keeping .part for resume\n")
         return False
+    # Cryptographic integrity: if a known-good SHA-256 is pinned for this source,
+    # verify the full file and fail closed — a tampered/corrupt model must never
+    # reach the engine. (No-op until a profile pins `sha256`/`sha256_mirror`.)
+    if sha256:
+        got = _sha256_file(part)
+        if got.lower() != sha256.strip().lower():
+            sys.stderr.write(f"   ! SHA-256 mismatch (expected {sha256[:16]}…, got {got[:16]}…); "
+                             f"refusing this artifact — deleting download\n")
+            part.unlink(missing_ok=True)
+            return False
+        sys.stderr.write("   [ok] SHA-256 verified\n")
     part.replace(dest)
     return True
 
@@ -177,7 +205,8 @@ def ensure_model(key: str, *, quiet: bool = False) -> bool:
         return False
     print(f"-> downloading {prof['label']}  (~{human(need)})")
     ok = download(prof["url"], model_path(key), mirror=prof.get("url_mirror"),
-                  label=prof["label"], approx=need)
+                  label=prof["label"], approx=need,
+                  sha256=prof.get("sha256"), sha256_mirror=prof.get("sha256_mirror"))
     print("   [done]" if ok else "   [FAILED]", prof["label"])
     return ok
 

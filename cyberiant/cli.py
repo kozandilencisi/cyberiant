@@ -658,7 +658,9 @@ def models_cmd(
     console.print(f"[cyan]switching -> {prof['label']}[/]  [dim]reloading model, ~15-40s…[/]")
     subprocess.run(["powershell", "-NoProfile", "-Command",
         "Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | "
-        "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"],
+        "ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+        "if ($p -and $p.ProcessName -like '*llama*') "
+        "{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }"],
         capture_output=True)
     # 4) wait for the new model to answer on :8080
     api = llm._llamacpp_api()
@@ -1734,9 +1736,13 @@ def ops_run(eid: int = typer.Argument(...), tool: str = typer.Argument(...), tar
     """Run ONE tool against an IN-SCOPE target; records the output as evidence."""
     from . import ops
     db.init_db()
+
+    def _appr(cmd, destr):
+        if yes and not destr:   # --yes auto-approves only non-destructive tools
+            console.print(f"  [dim]auto-run:[/] {escape(cmd)}"); return True
+        return _ops_approve(cmd, destr)
     try:
-        res = ops.run_tool(eid, tool, target, extra=extra, wordlist=wordlist,
-                           approve=(None if yes else _ops_approve))
+        res = ops.run_tool(eid, tool, target, extra=extra, wordlist=wordlist, approve=_appr)
     except ops.ScopeError as e:
         console.print(f"[red]SCOPE[/] {e}"); raise typer.Exit(2)
     except ValueError as e:
@@ -1774,7 +1780,10 @@ def ops_auto(eid: int = typer.Argument(...), max_steps: int = typer.Option(6, "-
                 console.print(f"  [dim]auto-run:[/] {escape(cmd)}"); return True
             return _ops_approve(cmd, destr)
         try:
-            res = ops.run_tool(eid, p["tool"], p["target"], extra=p.get("args", ""), approve=_appr)
+            # NOTE: the planner's free-form ARGS is untrusted model output derived
+            # from (untrusted) tool evidence, so it is NOT forwarded as extra flags
+            # in the autonomous loop — only the scope-checked tool + target are used.
+            res = ops.run_tool(eid, p["tool"], p["target"], approve=_appr)
         except (ops.ScopeError, ValueError) as e:
             console.print(f"  [yellow]{e}[/]"); continue
         console.print(f"  [green]ok[/] -> fact #{res['fact_id']}" if res.get("ok")

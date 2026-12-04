@@ -137,6 +137,72 @@ def in_scope(eid: int, target: str) -> bool:
     return False
 
 
+# ── input validation (argument-injection & scope-bypass defense) ─────────────
+# The scope gate must not be defeatable by smuggling extra argv tokens. A value
+# that becomes a single argv token is rejected if it carries whitespace/control
+# chars (which would split into extra arguments) or starts with '-' (option
+# injection). Free-form `extra` flags are screened for file/script/exec flags,
+# and EVERY host-bearing token in the final argv is scope-checked — not just the
+# `target` argument. Flags that read/write files or execute scripts/code could
+# defeat the scope gate or reach the local filesystem / RCE, so they are refused
+# in free-form extra.
+_DANGEROUS_FLAGS = {
+    "-il", "-ir", "--script", "--stylesheet", "--datadir",
+    "-on", "-ox", "-og", "-oa", "-os", "-o", "--output",
+    "-r", "--eval", "--os-shell", "--os-cmd", "--os-pwn", "--sql-shell",
+    "--file-read", "--file-write", "--file-dest", "--load-cookies",
+    "-c", "--config", "-t", "--templates", "--template", "-w", "--wordlist",
+}
+
+
+def _has_unsafe_chars(v: str) -> bool:
+    return any(c.isspace() or ord(c) < 0x20 for c in v)
+
+
+def _validate_single_token(label: str, value: str) -> None:
+    """A value that must become exactly ONE argv token."""
+    if not value:
+        return
+    if _has_unsafe_chars(value):
+        raise ScopeError(f"{label} {value!r} contains whitespace or control characters — refused "
+                         f"(it would inject extra command-line arguments).")
+    if value.lstrip().startswith("-"):
+        raise ScopeError(f"{label} {value!r} must not start with '-' — refused (option injection).")
+
+
+def _looks_like_host(token: str) -> bool:
+    """A positional token that denotes a host/IP/URL (so it must be in scope).
+    Deliberately conservative so numeric flag values (ports, rates) aren't flagged."""
+    if not token or token.startswith("-"):
+        return False
+    if "://" in token:
+        return True
+    h = _host_of(token)
+    if not h:
+        return False
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        return "." in h and any(c.isalpha() for c in h)
+
+
+def _validate_extra(extra: str) -> None:
+    """Screen free-form extra flags: reject control chars and file/script/exec flags."""
+    if not extra:
+        return
+    try:
+        toks = shlex.split(extra, posix=False)
+    except ValueError as e:
+        raise ScopeError(f"extra flags could not be parsed ({e}) — refused.")
+    for tok in toks:
+        if any(ord(c) < 0x20 for c in tok):
+            raise ScopeError("extra contains control characters — refused.")
+        if tok.split("=", 1)[0].lower() in _DANGEROUS_FLAGS:
+            raise ScopeError(f"extra flag {tok!r} is not allowed "
+                             f"(file/script/exec/output flags are refused).")
+
+
 # ── scoped tool runner ───────────────────────────────────────────────────────
 def build_cmd(tool: str, target: str, extra: str = "", wordlist: str = "") -> str:
     spec = TOOLS[tool]
@@ -156,17 +222,33 @@ def run_tool(eid: int, tool: str, target: str, *, extra: str = "", wordlist: str
     """
     if tool not in TOOLS:
         raise ValueError(f"unknown tool {tool!r} (see ops.catalogue())")
-    if not in_scope(eid, target):   # scope is the security gate — enforce it FIRST
+    # 1) validate inputs BEFORE building any command (argument-injection defense)
+    _validate_single_token("target", target)
+    _validate_single_token("wordlist", wordlist)
+    _validate_extra(extra)
+    # 2) scope is the security gate — enforce it on the target FIRST (default-deny)
+    if not in_scope(eid, target):
         raise ScopeError(f"{target!r} is OUT OF SCOPE for engagement {eid} — add it to the "
                          f"engagement scope first (authorized targets only).")
-    if not tool_installed(tool):
-        return {"ok": False, "error": f"'{TOOLS[tool]['bin']}' is not installed / not on PATH"}
     destructive = TOOLS[tool].get("destructive", False)
     cmd = build_cmd(tool, target, extra=extra, wordlist=wordlist)
+    argv = shlex.split(cmd, posix=False)
+    # 3) defense in depth: EVERY host-bearing token in the final argv must be in
+    #    scope — not just the `target` argument (closes extra/wordlist smuggling).
+    #    (All scope/approval gates run BEFORE the practical 'is it installed' check.)
+    for tok in argv[1:]:
+        if _looks_like_host(tok) and not in_scope(eid, tok):
+            raise ScopeError(f"{tok!r} in the built command is OUT OF SCOPE for engagement {eid} — refused.")
+    # 4) destructive tools are default-deny: never run without an explicit approver
+    if destructive and approve is None:
+        return {"ok": False,
+                "error": f"'{tool}' is destructive and requires explicit approval (no approver supplied)."}
+    if not tool_installed(tool):
+        return {"ok": False, "error": f"'{TOOLS[tool]['bin']}' is not installed / not on PATH"}
     if approve is not None and not approve(cmd, destructive):
         return {"ok": False, "skipped": True, "cmd": cmd}
     try:
-        p = subprocess.run(shlex.split(cmd, posix=False), capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
         output = ((p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")).strip() or "(no output)"
     except subprocess.TimeoutExpired:
         output = f"(timed out after {timeout}s)"

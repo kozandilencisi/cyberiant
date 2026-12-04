@@ -144,6 +144,37 @@ def install() -> None:
     except Exception:
         pass
 
+    # Redirects are followed INSIDE a single Client.send() — httpx calls the
+    # transport directly for each hop, so wrapping send() alone never sees a
+    # redirect target. Guard the transport entrypoints too, so EVERY hop (e.g.
+    # an allowlisted host's 302 to a non-allowlisted / internal address) is
+    # checked before a byte leaves. Idempotent / fail-closed, like the wrappers above.
+    try:
+        if not getattr(httpx.HTTPTransport.handle_request, "_cyberiant_guard", False):
+            _orig_tr = httpx.HTTPTransport.handle_request
+
+            def guarded_tr(self, request, *args, **kwargs):
+                check(request.method, request.url, _has_body(request))
+                return _orig_tr(self, request, *args, **kwargs)
+
+            guarded_tr._cyberiant_guard = True
+            httpx.HTTPTransport.handle_request = guarded_tr
+    except Exception:
+        pass
+
+    try:
+        if not getattr(httpx.AsyncHTTPTransport.handle_async_request, "_cyberiant_guard", False):
+            _orig_atr = httpx.AsyncHTTPTransport.handle_async_request
+
+            async def guarded_atr(self, request, *args, **kwargs):
+                check(request.method, request.url, _has_body(request))
+                return await _orig_atr(self, request, *args, **kwargs)
+
+            guarded_atr._cyberiant_guard = True
+            httpx.AsyncHTTPTransport.handle_async_request = guarded_atr
+    except Exception:
+        pass
+
     # Defense in depth: cover the other HTTP libraries a dependency might reach for
     # (requests — e.g. huggingface_hub; urllib — feedparser's fallback fetch), so
     # the same policy holds no matter which client sends the request.

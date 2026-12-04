@@ -71,12 +71,13 @@ if ($Repo -like 'OWNER/*') {
   throw "repo not configured"
 }
 
-# If we're elevated, pre-authorize the install + temp folders with Defender so a
-# false-positive quarantine can't break the download/extract with "Access denied".
+# If we're elevated, pre-authorize ONLY the install folder with Defender so a
+# false-positive quarantine can't break the extract with "Access denied". We do
+# NOT exclude all of %TEMP% (a malware-favoured drop location) — the single
+# downloaded archive gets its own narrow, per-file exclusion below instead.
 if ($IsAdmin) {
-  Say "-> administrator: adding Defender exclusions (false-positive guard)..." DarkGray
+  Say "-> administrator: adding a Defender exclusion for the install folder (false-positive guard)..." DarkGray
   Add-AvExclusion $Dest
-  Add-AvExclusion $env:TEMP
 }
 
 try {
@@ -166,10 +167,9 @@ catch {
       Say "   3) Paste the SAME install command again. Run as admin it will" Yellow
       Say "      auto-add a Defender exclusion and install cleanly." Yellow
     } else {
-      Say "   Add these folders under Windows Security -> Virus & threat protection" Yellow
+      Say "   Add the install folder under Windows Security -> Virus & threat protection" Yellow
       Say "   -> Manage settings -> Exclusions, then re-run this command:" Yellow
       Say "      $Dest" Yellow
-      Say "      $env:TEMP" Yellow
     }
     Say ""
     Say "  (Alternative: turn Real-time protection off briefly, install, turn it back on.)" DarkGray

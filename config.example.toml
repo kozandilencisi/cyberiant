@@ -8,6 +8,11 @@
 # Where the local model server listens. 127.0.0.1 = THIS machine only (recommended).
 bind_host = "127.0.0.1"
 
+# LAN/remote exposure is OPT-IN. Even if you set bind_host to 0.0.0.0 (or ::),
+# the server stays on loopback UNLESS allow_lan = true. If you enable it, the
+# model endpoint is UNAUTHENTICATED — add your own authentication and firewalling.
+allow_lan = false
+
 # Master network switch (enforced in net.py):
 #   true  = internet READS are allowed to augment answers (CVE/NVD lookups,
 #           security feeds, research, and model/tool downloads).

@@ -3,6 +3,40 @@
 All notable changes to CYBERIANT are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Security — pre-publish hardening
+- **ops: closed a scope-gate bypass / argument-injection** (`ops.py`). Tool
+  targets, wordlists and extra flags are validated before any command is built
+  (no whitespace/control chars, no leading `-`); file/script/exec/output flags are
+  rejected in free-form args; and EVERY host-bearing token in the final argv — not
+  just `target` — is scope-checked (default-deny). Commands run as an argv list,
+  never through a shell.
+- **ops: destructive tools are fail-closed** — a destructive tool (e.g. `sqlmap`)
+  never runs without an explicit approval callback; `ops run --yes` auto-approves
+  only non-destructive tools, and the autonomous planner's free-form args are no
+  longer forwarded as flags.
+- **egress guard enforced per redirect hop** (`net.py`): the httpx transport
+  entrypoints are wrapped, so a 3xx redirect to a non-allowlisted / internal host
+  is also checked — the documented egress boundary now holds on every hop.
+- **installer no longer excludes all of `%TEMP%` from Defender** (`install.ps1`):
+  only the install folder and the single downloaded archive are excluded, not a
+  broad, permanent, machine-wide exclusion of a malware-favoured directory.
+- **arXiv fetched over HTTPS** (`sources.py`) — research queries are no longer
+  sent in cleartext.
+- **embeddings backend bound to loopback** (`ollama.py`): Ollama is started with
+  an explicit `OLLAMA_HOST` (loopback unless `security.allow_lan`), and the status
+  line reflects the real bind instead of a hardcoded string.
+- **model switch no longer force-kills unrelated port-8080 processes**
+  (`cli.py`): only CYBERIANT's own `llama*` engine is stopped.
+- **model download supports SHA-256 verification** (`dist.py`): when a model
+  profile pins a hash it is verified full-file and fails closed; the magic-byte
+  check is now correctly labelled a presence pre-filter, not an integrity check.
+
+### Added
+- `security.allow_lan` documented in `config.example.toml` (LAN exposure is opt-in
+  and the local model endpoint is unauthenticated — add your own auth/firewalling).
+
 ## [1.0.0] — 2026-11
 
 First public release.
@@ -16,13 +50,36 @@ First public release.
   FlashRank cross-encoder rerank; trust- and recency-weighted scoring.
 - **Local embeddings** via Ollama `nomic-embed-text` (768-dim), independent of
   the chat model.
+- **Domain personas** — `ask` auto-selects an expert lens (web-app, Active
+  Directory, cloud, reversing, network, analyst) and can be forced with
+  `--persona`.
+- **Deep reasoning** — `ask --deep` decomposes a question into sub-questions,
+  retrieves for each, and map-reduces the evidence into one grounded answer.
+- **Evidence-bound investigations** — engagements modelled as a graph of goals,
+  facts and findings that progress `hypothesis → supported → verified`; a finding
+  cannot be marked verified without evidence, and dead hypotheses are ruled out.
+- **Scope-gated ops engine** (`ops`) for **authorized** engagements: default-deny
+  target scoping (CIDR / wildcard-domain / host / URL), a curated tool catalogue,
+  destructive tools gated behind explicit approval, and an LLM next-step planner.
+- **Offline secret scanner** (`scan`): regex + Shannon-entropy detection of leaked
+  credentials (AWS/GitHub/GitLab/Slack/Google/Stripe/OpenAI/JWT/keys); matched
+  values are **redacted**, never stored in the clear.
+- **Detection-engineering exports**: turn an engagement into ATT&CK Navigator
+  layers, Sigma rule stubs, and IoCs (CSV / MISP JSON).
+- **Persistent entity graph** — hosts, IPs, domains, CVEs and hashes link across
+  investigations so knowledge compounds between cases.
+- **Prompt-injection hardening** (`net.py` sinks + nonce-framed, sanitized context):
+  ingested/retrieved content is isolated from instructions.
 - **Enforced egress guard** (`net.py`): all internet access is read-only
-  (`GET`/`HEAD`, no request body), so your documents can never be uploaded or
-  shared. `security.allow_internet = false` makes CYBERIANT fully air-gapped.
+  (`GET`/`HEAD`, no request body), wrapping `httpx` / `requests` / `urllib`, so
+  your documents can never be uploaded or shared. `security.allow_internet = false`
+  makes CYBERIANT fully air-gapped; `security.egress_allowlist` restricts hosts.
 - **One-command Windows install** (`install.ps1`): downloads the release and the
   ~4.4 GB model automatically; also available as a `.tar.xz` on the Releases page.
-- Provenance-tracked investigations, memory consolidation, source feeds, and a
-  GitHub security-repo archive/catalogue.
+  The bundled engine auto-selects GPU (Vulkan) with a CPU fallback, runs hidden,
+  and is tied to the console's lifetime (closes with CYBERIANT).
+- Provenance-tracked memory consolidation, security source feeds (CVE/NVD, arXiv
+  cs.CR, RSS), and a GitHub security-repo archive/catalogue.
 
 ### Security
 - Model server binds to `127.0.0.1` only by default; LAN access is opt-in.
