@@ -211,6 +211,8 @@ def ask(
                                  help="Also print the list of retrieved sources (off by default)."),
     deep: bool = typer.Option(False, "--deep",
                               help="Decompose into sub-questions + map-reduce retrieve (better recall)."),
+    persona: str = typer.Option("", "--persona",
+                                help="web|ad|cloud|reversing|network|analyst (auto-selected if blank)."),
 ) -> None:
     """Answer a question using the brain (retrieval-augmented) via the active chat model."""
     from . import retrieval
@@ -227,6 +229,8 @@ def ask(
     from . import episodic, prompts
     episodic.record_last_answer(question, [h["id"] for h in hits])
     context, _nonce = prompts.frame_context(hits)   # nonce-framed = injection-hardened
+    from . import personas as _pers
+    _pkey = persona if persona in _pers.PERSONAS else _pers.pick(question)
     cite_rule = (
         "Where the REFERENCE KNOWLEDGE adds specifics, evidence, or CVEs, cite those parts inline using "
         "each source's bracketed number, e.g. [1] or [3] (never the literal '[n]')."
@@ -234,7 +238,7 @@ def ask(
         "Write a clean, self-contained answer with NO citation markers or source numbers."
     )
     system = (
-        "You are CYBERIANT, a senior cybersecurity analyst. Answer the question fully and accurately by "
+        f"You are CYBERIANT. {_pers.preamble(_pkey)} Answer the question fully and accurately by "
         "COMBINING two sources: (1) your own expert knowledge of cybersecurity, and (2) the REFERENCE "
         "KNOWLEDGE retrieved from the local brain below. Give a complete, direct answer from your own "
         "expertise and integrate the REFERENCE KNOWLEDGE where it adds specifics, evidence, or CVEs. "
@@ -249,6 +253,7 @@ def ask(
         f"{context or '(nothing relevant retrieved -- answer from your own expert knowledge)'}\n\n"
         f"QUESTION: {question}"
     )
+    console.print(f"[dim]persona: {_pers.label(_pkey)}[/]")
     with console.status("thinking…"):
         out = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
                        max_tokens=llm.effort_max_tokens())

@@ -215,9 +215,15 @@ def add_finding(engagement_id: int, vulnclass: str, severity: str, summary: str,
     """Record a finding. Defaults to 'hypothesis' (not auto-'confirmed') — promote
     it with verify_finding() once it cites real evidence, or close it with
     rule_out(). This curbs the local model over-claiming."""
+    try:
+        from . import personas
+        phase = personas.classify_phase(f"{vulnclass} {summary}")
+    except Exception:
+        phase = ""
     nid = add_node(engagement_id, "finding",
                    {"vulnclass": vulnclass, "severity": severity, "summary": summary,
-                    "evidence": evidence, "evidence_refs": [], "quote": "", "counterevidence": ""},
+                    "evidence": evidence, "phase": phase,
+                    "evidence_refs": [], "quote": "", "counterevidence": ""},
                    state=status)
     if by_intent is not None:
         add_edge(engagement_id, by_intent, "yields", nid)
