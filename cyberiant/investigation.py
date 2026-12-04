@@ -34,15 +34,15 @@ NODE_STATES: dict[str, set[str]] = {
     "goal": {"open", "met", "abandoned"},
     "intent": {"open", "running", "done", "paused", "blocked", "exhausted", "stopped"},
     "fact": {"confirmed", "dismissed", "origin"},
-    "finding": {"confirmed", "dismissed"},
+    "finding": {"hypothesis", "supported", "verified", "confirmed", "ruled_out", "dismissed"},
     "hint": {"active", "consumed"},
 }
 INITIAL_STATE: dict[str, str] = {
     "goal": "open", "intent": "open", "fact": "confirmed",
-    "finding": "confirmed", "hint": "active",
+    "finding": "hypothesis", "hint": "active",
 }
 # A node whose state is "dead" can no longer support a conclusion.
-DEAD_STATES = {"dismissed", "consumed", "abandoned", "stopped", "deleted"}
+DEAD_STATES = {"dismissed", "consumed", "abandoned", "stopped", "deleted", "ruled_out"}
 
 EDGE_RELS = {"spawns", "derived_from", "yields", "proves"}
 OUTCOMES = {"reported", "no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"}
@@ -210,13 +210,79 @@ def add_fact(engagement_id: int, text: str, source: str = "", derived_from: int 
 
 
 def add_finding(engagement_id: int, vulnclass: str, severity: str, summary: str,
-                evidence: str = "", by_intent: int | None = None) -> int:
+                evidence: str = "", by_intent: int | None = None,
+                status: str = "hypothesis") -> int:
+    """Record a finding. Defaults to 'hypothesis' (not auto-'confirmed') — promote
+    it with verify_finding() once it cites real evidence, or close it with
+    rule_out(). This curbs the local model over-claiming."""
     nid = add_node(engagement_id, "finding",
-                   {"vulnclass": vulnclass, "severity": severity,
-                    "summary": summary, "evidence": evidence})
+                   {"vulnclass": vulnclass, "severity": severity, "summary": summary,
+                    "evidence": evidence, "evidence_refs": [], "quote": "", "counterevidence": ""},
+                   state=status)
     if by_intent is not None:
         add_edge(engagement_id, by_intent, "yields", nid)
     return nid
+
+
+def _update_payload(conn, node_id: int, **fields) -> None:
+    r = conn.execute("SELECT payload FROM exploration_nodes WHERE id=?", (node_id,)).fetchone()
+    if not r:
+        raise InvestigationError(f"no node {node_id}")
+    pl = json.loads(r["payload"] or "{}")
+    pl.update(fields)
+    conn.execute("UPDATE exploration_nodes SET payload=?,updated_at=? WHERE id=?",
+                 (_dumps(pl), now_iso(), node_id))
+
+
+def verify_finding(node_id: int, evidence_refs: list[int], quote: str,
+                   counterevidence: str = "") -> dict:
+    """Promote a finding to 'verified' — REQUIRES >=1 evidence anchor (a knowledge
+    chunk id) and a verbatim supporting quote. Grounds the conclusion in real
+    evidence instead of an LLM assertion."""
+    if not evidence_refs or not (quote or "").strip():
+        raise InvestigationError("verify_finding requires evidence_refs (>=1 knowledge id) "
+                                 "and a verbatim quote")
+    conn = _conn()
+    try:
+        r = conn.execute("SELECT kind FROM exploration_nodes WHERE id=?", (node_id,)).fetchone()
+        if not r or r["kind"] != "finding":
+            raise InvestigationError(f"node {node_id} is not a finding")
+        _update_payload(conn, node_id, evidence_refs=list(evidence_refs), quote=quote,
+                        counterevidence=counterevidence)
+        conn.execute("UPDATE exploration_nodes SET state='verified',updated_at=? WHERE id=?",
+                     (now_iso(), node_id))
+        conn.commit()
+        return get_node(node_id)
+    finally:
+        conn.close()
+
+
+def rule_out(node_id: int, control: str) -> dict:
+    """Close a finding as 'ruled_out' by a named, proven control (Strix closure
+    discipline: proving safe is as important as proving vulnerable)."""
+    conn = _conn()
+    try:
+        _update_payload(conn, node_id, ruled_out_by=control)
+        conn.execute("UPDATE exploration_nodes SET state='ruled_out',updated_at=? WHERE id=?",
+                     (now_iso(), node_id))
+        conn.commit()
+        return get_node(node_id)
+    finally:
+        conn.close()
+
+
+def findings(engagement_id: int, status: str | None = None) -> list[dict]:
+    """List an engagement's findings, optionally filtered by state."""
+    conn = _conn()
+    try:
+        q = "SELECT * FROM exploration_nodes WHERE engagement_id=? AND kind='finding'"
+        args: list = [engagement_id]
+        if status:
+            q += " AND state=?"
+            args.append(status)
+        return [_node_row(r) for r in conn.execute(q + " ORDER BY id DESC", args)]
+    finally:
+        conn.close()
 
 
 # ── edges ────────────────────────────────────────────────────────────────────
