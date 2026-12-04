@@ -1783,6 +1783,34 @@ def ops_overview(eid: int = typer.Argument(...)) -> None:
     console.print_json(data=inv.overview(eid))
 
 
+@ops_app.command("entities")
+def ops_entities(eid: int = typer.Argument(..., help="engagement id to harvest + show entities for"),
+                 kind: str = typer.Option("", "--kind", help="filter: ipv4/domain/cve/technique/url/email/...")) -> None:
+    """Harvest entities from an engagement's facts/findings into the persistent
+    cross-investigation graph, then list them."""
+    from . import entities as ent
+    db.init_db()
+    r = ent.harvest(eid)
+    console.print(f"[green]harvested[/] {r['entities']} entities / {r['links']} links from {r['nodes_scanned']} nodes")
+    t = Table(title="Entities", header_style="bold cyan")
+    for c in ("kind", "name", "engagements", "last seen"):
+        t.add_column(c)
+    for e in ent.list_entities(kind=kind or None)[:100]:
+        t.add_row(e["kind"], e["name"], str(e["engagements"]), (e.get("last_seen") or "")[:10])
+    console.print(t)
+
+
+@ops_app.command("entity")
+def ops_entity(name: str = typer.Argument(..., help="entity name (host/ip/domain/CVE/...)"),
+               kind: str = typer.Option("", "--kind")) -> None:
+    """Show which engagements an entity appears in (cross-investigation recall)."""
+    from . import entities as ent
+    engs = ent.entity_engagements(name, kind=kind or None)
+    if not engs:
+        console.print(f"[yellow]no record of[/] {escape(name)}"); return
+    console.print(f"[bold]{escape(name)}[/] appears in engagements: " + ", ".join(f"#{e}" for e in engs))
+
+
 @app.command()
 def scan(
     path: str = typer.Argument(..., help="file or directory to scan for leaked secrets"),
