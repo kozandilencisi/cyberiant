@@ -442,7 +442,7 @@ def overview(engagement_id: int) -> dict:
             "goals": nodes("goal"),
             "open_intents": nodes("intent", ("open", "running")),
             "facts": len(nodes("fact")),
-            "findings": nodes("finding", ("confirmed",)),
+            "findings": nodes("finding", ("verified", "confirmed", "supported", "hypothesis")),
             "hints": nodes("hint", ("active",)),
             "coverage": cov,
             "gaps": coverage_gaps(engagement_id),

@@ -1816,6 +1816,46 @@ def ops_entity(name: str = typer.Argument(..., help="entity name (host/ip/domain
     console.print(f"[bold]{escape(name)}[/] appears in engagements: " + ", ".join(f"#{e}" for e in engs))
 
 
+@ops_app.command("report")
+def ops_report(eid: int = typer.Argument(...),
+               out: str = typer.Option("", "--out", "-o", help="write to a .md file instead of printing")) -> None:
+    """Render an engagement into a shareable Markdown report."""
+    from . import reports
+    db.init_db()
+    if out:
+        reports.write(eid, out)
+        console.print(f"[green]report written[/] -> {escape(out)}")
+    else:
+        console.print(reports.markdown(eid), markup=False)
+
+
+@ops_app.command("export")
+def ops_export(eid: int = typer.Argument(...),
+               fmt: str = typer.Option("navigator", "--format", "-f", help="navigator | sigma | iocs | misp"),
+               out: str = typer.Option("", "--out", "-o", help="write to a file instead of printing")) -> None:
+    """Export detection artifacts from an engagement (open formats)."""
+    import json as _json
+    from . import detections as d
+    db.init_db()
+    fmt = fmt.lower()
+    if fmt == "navigator":
+        text = _json.dumps(d.navigator_layer(eid), indent=2)
+    elif fmt == "misp":
+        text = _json.dumps(d.misp_event(eid), indent=2)
+    elif fmt == "iocs":
+        text = d.iocs_csv(eid)
+    elif fmt == "sigma":
+        text = "\n---\n".join(d.sigma_stubs(eid)) or "# no findings to template"
+    else:
+        console.print(f"[yellow]unknown format {fmt}[/] (navigator|sigma|iocs|misp)"); raise typer.Exit(1)
+    if out:
+        from pathlib import Path as _P
+        _P(out).write_text(text, encoding="utf-8")
+        console.print(f"[green]{fmt} written[/] -> {escape(out)}")
+    else:
+        console.print(text, markup=False)
+
+
 @app.command()
 def scan(
     path: str = typer.Argument(..., help="file or directory to scan for leaked secrets"),
