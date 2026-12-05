@@ -121,6 +121,7 @@ def _grad(lines, stops=NEON_STOPS) -> Text:
 MODES = {
     "ask":        ("Answer a security question from the brain (RAG + citations).", "ask"),
     "agent":      ("Operator: plan + run commands with your approval.", "agent"),
+    "recon":      ("Passively map a domain's subdomains + IPs (crt.sh + DNS).", "recon"),
     "deepsearch": ("Multi-source research into a topic; saved to memory.", "deepsearch"),
     "search":     ("Fast retrieval over the brain.", "search"),
 }
@@ -139,6 +140,7 @@ def _print_help() -> None:
     modes = _help_group("MODES  ·  just type to run it in the current mode")
     modes.add_row("/ask", "security Q&A from the brain (model + cited knowledge)")
     modes.add_row("/agent", "operator — proposes commands, runs on your approval")
+    modes.add_row("/recon", "map a domain: subdomains + IPs (crt.sh + DNS) — it DOES it")
     modes.add_row("/deepsearch", "multi-source research, saved to memory")
     modes.add_row("/search", "fast keyword + vector retrieval over the brain")
     modes.add_row("/hermes", "hand off to the HERMES general agent")
@@ -412,6 +414,13 @@ def run() -> None:
                 continue
             if cmd in ("reconnect", "connect", "reload"):
                 _reconnect(); continue
+            if cmd == "recon":
+                # '/recon example.com' runs it immediately; bare '/recon' switches mode.
+                if arg:
+                    _cyb("recon", *arg.split())
+                else:
+                    mode = "recon"; console.print(f"[dim]mode -> recon: {MODES['recon'][0]}[/]")
+                continue
             if cmd in MODES:
                 mode = cmd; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]"); continue
             if cmd == "mode":

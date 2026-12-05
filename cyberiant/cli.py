@@ -356,6 +356,106 @@ def research(
 
 
 @app.command()
+def recon(
+    domain: str = typer.Argument(..., help="apex domain, host, or URL — e.g. example.com"),
+    resolve: bool = typer.Option(True, "--resolve/--no-resolve", help="resolve each subdomain to its IP(s)."),
+    limit: int = typer.Option(0, "--limit", help="cap how many subdomains to resolve (0 = all)."),
+    as_json: bool = typer.Option(False, "--json", help="emit raw JSON instead of tables."),
+    save: bool = typer.Option(False, "--save", help="store the findings in the brain (needs embeddings)."),
+) -> None:
+    """Passively map a domain's subdomains and their IPs (Certificate Transparency + DNS).
+
+    OSINT only — uses public CT logs and name resolution; sends no traffic to the
+    target's services beyond DNS. Run only on domains you own or are authorized to map.
+    """
+    from . import recon as _recon
+    dom = _recon.normalize_domain(domain)
+    if not dom or "." not in dom:
+        console.print(f"[red]not a valid domain:[/] {escape(domain)}")
+        raise typer.Exit(1)
+
+    with console.status(f"reconning {dom} …") as _st:
+        data = _recon.enumerate_domain(
+            dom, do_resolve=resolve, limit=limit,
+            progress=lambda m: _st.update(m))
+
+    if as_json:
+        import json
+        console.print_json(json.dumps(data))
+        raise typer.Exit(0)
+
+    if data["ct_error"]:
+        if not config.get("security.allow_internet", True):
+            console.print("[yellow]internet is off (security.allow_internet=false) — "
+                          "Certificate Transparency lookup skipped; DNS only.[/]")
+        else:
+            console.print("[yellow]Certificate Transparency lookup failed (crt.sh unreachable/rate-limited) — "
+                          "showing what DNS could resolve.[/]")
+
+    subs = data["subdomains"]
+    if not subs or (len(subs) == 1 and subs[0] == dom and not data["hosts"][0:1]):
+        console.print(f"[yellow]no subdomains discovered for[/] {dom}")
+
+    # 1) per-host -> IPs
+    if resolve and data["hosts"]:
+        t = Table("subdomain", "IP address(es)", title=f"{dom} — subdomains → IPs")
+        for h in data["hosts"]:
+            ips = ", ".join(h["ips"]) if h["ips"] else "[dim](no A/AAAA record)[/]"
+            t.add_row(escape(h["host"]), ips)
+        console.print(t)
+    elif not resolve:
+        t = Table("subdomain", title=f"{dom} — subdomains (not resolved)")
+        for s in subs:
+            t.add_row(escape(s))
+        console.print(t)
+
+    # 2) grouped by IP (infrastructure clustering — the "linked" view)
+    if resolve and data["by_ip"]:
+        g = Table("IP address", "# hosts", "subdomains sharing this IP",
+                  title="hosts grouped by IP (shared infrastructure)")
+        for ip, hs in data["by_ip"].items():
+            g.add_row(escape(ip), str(len(hs)), escape(", ".join(hs)))
+        console.print(g)
+
+    s = data["stats"]
+    console.print(f"[dim]{s['subdomains']} subdomains · {s['resolved']} resolved · "
+                  f"{s['distinct_ips']} distinct IPs · {s['unresolved']} unresolved[/]")
+
+    if save and (subs and len(subs) > 0):
+        try:
+            if not ollama.health():
+                console.print("[yellow]--save skipped:[/] Ollama/embeddings not reachable.")
+            else:
+                from . import embeddings, vectorstore
+                from .db import content_hash, new_uuid, now_iso
+                lines = [f"Passive recon of {dom}.",
+                         f"Subdomains ({s['subdomains']}): " + ", ".join(subs[:200])]
+                for ip, hs in data["by_ip"].items():
+                    lines.append(f"IP {ip}: " + ", ".join(hs))
+                content = "\n".join(lines)
+                conn = vectorstore.vconnect()
+                try:
+                    h = content_hash(content)
+                    if not conn.execute("SELECT 1 FROM knowledge WHERE hash=?", (h,)).fetchone():
+                        vec = embeddings.embed_one(content)
+                        vectorstore.ensure_table(conn, len(vec))
+                        cur = conn.execute(
+                            "INSERT INTO knowledge(uuid,title,content,category,source_ref,confidence,"
+                            "verification_status,hash,tokens,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                            (new_uuid(), f"recon:{dom}", content, "recon", f"crt.sh+dns:{dom}", 0.8,
+                             "verified", h, len(content) // 4, now_iso(), now_iso()))
+                        vectorstore.add(conn, cur.lastrowid, vec)
+                        conn.commit()
+                        console.print(f"[green]saved to brain[/] (recon:{dom})")
+                    else:
+                        console.print("[dim]already in brain (unchanged).[/]")
+                finally:
+                    conn.close()
+        except Exception as e:  # noqa: BLE001
+            console.print(f"[yellow]--save failed:[/] {escape(str(e))}")
+
+
+@app.command()
 def investigate(
     objective: str = typer.Argument(...),
     target: str = typer.Option("", "--target"),
