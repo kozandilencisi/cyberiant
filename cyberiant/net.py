@@ -103,12 +103,42 @@ def check(method: str, url, has_body: bool) -> None:
 
 
 def _has_body(request) -> bool:
-    """True if the request carries a body. Conservative: if the body can't be read
-    (a streaming upload), assume there IS one and let the guard decide."""
+    """True if the request carries an upload body.
+
+    This MUST read as bodyless for every GET/HEAD download, including httpx
+    redirect hops. httpx rebuilds a redirect request with ``stream=…`` and never
+    materialises ``_content``, so touching ``request.content`` raises
+    ``httpx.RequestNotRead``. The previous "assume a body on any error" stance
+    turned that into a false positive and refused EVERY redirected download
+    (e.g. huggingface.co → us.aws.cdn.hf.co, github.com → its release CDN), which
+    broke the model and Ollama downloads. We instead decide from already-known
+    data and never consume the stream.
+
+    This is a *secondary* gate: ``check()`` already rejects every method other
+    than GET/HEAD, which is where real uploads (POST/PUT/PATCH) travel. A body on
+    a GET/HEAD is pathological, so a conservative header check is sufficient and a
+    false "no body" here cannot open an exfiltration path."""
+    # 1) Materialised content (the common, non-streaming case): trust it exactly.
+    content = getattr(request, "_content", None)
+    if content is not None:
+        try:
+            return bool(content)
+        except Exception:
+            return True
+    # 2) Streaming / redirect request (_content not set yet): decide from headers,
+    #    without reading — and thereby consuming — the request stream.
     try:
-        return bool(getattr(request, "content", b""))
+        headers = getattr(request, "headers", None) or {}
+        cl = headers.get("content-length")
+        if cl is not None:
+            return int(cl) > 0
+        if "chunked" in (headers.get("transfer-encoding") or "").lower():
+            return True
     except Exception:
-        return True
+        pass
+    # 3) No declared body: a bodyless request — every GET/HEAD download, redirect
+    #    hops included. Uploads use non-GET/HEAD methods, already blocked above.
+    return False
 
 
 _INSTALLED = False

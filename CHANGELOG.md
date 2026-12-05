@@ -3,6 +3,22 @@
 All notable changes to CYBERIANT are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## [1.0.2] — 2026-12-05
+
+### Fixed
+- **egress guard no longer refuses redirected downloads** (`net.py`) — regression
+  in 1.0.1. The per-hop transport check read a redirect request (which httpx
+  rebuilds with an unmaterialised body, so touching `.content` raises
+  `RequestNotRead`) as if it carried an upload body, and the "assume a body on any
+  error" fallback then blocked EVERY redirected `GET`. This broke first-run setup:
+  the model download (`huggingface.co → us.aws.cdn.hf.co`) and the Ollama
+  installer fetch (`ollama.com → githubusercontent`) both failed with "CYBERIANT
+  never uploads documents". `_has_body` now decides from the request's
+  materialised content, else its `Content-Length` / `Transfer-Encoding` headers,
+  without consuming the stream — `GET`/`HEAD` downloads (redirect hops included)
+  read as bodyless while real uploads stay refused (the method gate already blocks
+  `POST`/`PUT`/`PATCH`, and a `GET` with a declared body is still refused).
+
 ## [1.0.1] — 2026-12-05
 
 ### Security — hardening (audited, each finding independently verified)
@@ -93,5 +109,6 @@ First public release.
 - No credentials stored; optional API tokens are read from the environment at
   call time and never written to disk or logged.
 
+[1.0.2]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.2
 [1.0.1]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.1
 [1.0.0]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.0

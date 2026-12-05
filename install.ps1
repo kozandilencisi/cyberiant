@@ -23,7 +23,7 @@
 
   Override defaults with env vars before running:
     $env:CYBERIANT_REPO        = "kozandilencisi/cyberiant"  # repo to pull from
-    $env:CYBERIANT_TAG         = "v1.0.1"  # release tag (opts out of the pinned hash check)
+    $env:CYBERIANT_TAG         = "v1.0.2"  # release tag (opts out of the pinned hash check)
     $env:CYBERIANT_DIR         = "C:\CYBERIANT"              # where to install
     $env:CYBERIANT_NO_FIRSTRUN = "1"   # unpack only; skip the AI-model download
     $env:CYBERIANT_NO_SHORTCUT = "1"   # don't create a Desktop shortcut
@@ -43,9 +43,9 @@ $NoShortcut   = [bool]$env:CYBERIANT_NO_SHORTCUT
 # it, so a tampered or swapped asset is refused rather than extracted+run.
 # Overriding the repo OR the tag opts out of the hash check (the hash is specific
 # to this build); an override of the tag alone still fetches by tag.
-$Tag = if ($env:CYBERIANT_TAG) { $env:CYBERIANT_TAG } else { 'v1.0.1' }
+$Tag = if ($env:CYBERIANT_TAG) { $env:CYBERIANT_TAG } else { 'v1.0.2' }
 $Pinned = (-not $env:CYBERIANT_REPO) -and (-not $env:CYBERIANT_TAG)
-$ExpectedSha256 = '982dbe4f5269c1900579e91f56327f759817136a2a0f554630281b86132ff519'   # SHA-256 of CYBERIANT-Setup-v1.0.1.tar.xz
+$ExpectedSha256 = 'b5da5802478d603965f01bd6955508f64345f2a177f0ff2da70d0bc7cd41c284'   # SHA-256 of CYBERIANT-Setup-v1.0.2.tar.xz
 
 function Say($m, $c = 'White') { Write-Host $m -ForegroundColor $c }
 
