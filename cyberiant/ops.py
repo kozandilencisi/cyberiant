@@ -55,15 +55,35 @@ class ScopeError(Exception):
 
 
 def tool_installed(name: str) -> bool:
+    """True if the tool can run LOCALLY (on PATH)."""
     spec = TOOLS.get(name)
     return bool(spec and shutil.which(spec["bin"]))
+
+
+def tool_backend(name: str) -> str | None:
+    """Where this tool can run: 'local', 'kali' (remote over SSH), or None.
+    Local takes precedence; the remote Kali is the fallback for the many tools a
+    Windows host does not have."""
+    spec = TOOLS.get(name)
+    if not spec:
+        return None
+    if shutil.which(spec["bin"]):
+        return "local"
+    try:
+        from . import remote
+        if remote.has_tool(spec["bin"]):
+            return "kali"
+    except Exception:
+        pass
+    return None
 
 
 def catalogue() -> list[dict]:
     rows = []
     for name, spec in sorted(TOOLS.items(), key=lambda kv: (kv[1]["phase"], kv[0])):
+        backend = tool_backend(name)
         rows.append({"tool": name, "phase": spec["phase"], "desc": spec["desc"],
-                     "installed": tool_installed(name),
+                     "installed": backend is not None, "backend": backend,
                      "destructive": spec.get("destructive", False)})
     return rows
 
@@ -243,13 +263,24 @@ def run_tool(eid: int, tool: str, target: str, *, extra: str = "", wordlist: str
     if destructive and approve is None:
         return {"ok": False,
                 "error": f"'{tool}' is destructive and requires explicit approval (no approver supplied)."}
-    if not tool_installed(tool):
-        return {"ok": False, "error": f"'{TOOLS[tool]['bin']}' is not installed / not on PATH"}
+    # 5) pick an execution backend: local PATH first, else the remote Kali (if the
+    #    tool is installed there). SSH carries only this argv — never your data.
+    backend = tool_backend(tool)
+    if backend is None:
+        return {"ok": False,
+                "error": f"'{TOOLS[tool]['bin']}' is not installed locally or on the remote Kali backend"}
     if approve is not None and not approve(cmd, destructive):
         return {"ok": False, "skipped": True, "cmd": cmd}
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        output = ((p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")).strip() or "(no output)"
+        if backend == "local":
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+            output = ((p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")).strip() or "(no output)"
+        else:  # remote Kali over SSH
+            from . import remote
+            r = remote.run(argv, timeout=timeout)
+            if not r.ok and not r.stdout and not r.stderr:
+                return {"ok": False, "error": f"remote exec failed: {r.error or 'no output'}", "cmd": cmd}
+            output = r.output or "(no output)"
     except subprocess.TimeoutExpired:
         output = f"(timed out after {timeout}s)"
     except FileNotFoundError:
@@ -259,9 +290,9 @@ def run_tool(eid: int, tool: str, target: str, *, extra: str = "", wordlist: str
     fact_id = None
     if record:
         investigation._conn().close()  # ensure schema exists
-        fact_id = investigation.add_fact(eid, f"[{tool} vs {target}] $ {cmd}\n{output[:4000]}",
-                                         source=f"ops:{tool}")
-    return {"ok": True, "cmd": cmd, "output": output, "fact_id": fact_id}
+        fact_id = investigation.add_fact(eid, f"[{tool} vs {target} @ {backend}] $ {cmd}\n{output[:4000]}",
+                                         source=f"ops:{tool}:{backend}")
+    return {"ok": True, "cmd": cmd, "output": output, "fact_id": fact_id, "backend": backend}
 
 
 # ── LLM planner (the autonomous loop) ────────────────────────────────────────

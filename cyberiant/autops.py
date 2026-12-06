@@ -124,15 +124,26 @@ def _tool_dns(args, scope: Scope) -> str:
     ips = recon.resolve_host(host)
     for ip in ips:
         scope.ips.add(ip)
-    rev = []
-    for ip in ips[:4]:
-        try:
-            rev.append(f"{ip} -> {socket.gethostbyaddr(ip)[0]}")
-        except Exception:
-            pass
+    # Reverse DNS can block on the OS resolver with no socket timeout; run it in a
+    # daemon thread with a hard wall-clock cap so a blackholed PTR server can never
+    # stall the autonomous loop (constraint: slow lookups must not hang the scan).
+    import threading
+    rev: list[str] = []
+
+    def _do_ptr() -> None:
+        for ip in ips[:4]:
+            try:
+                rev.append(f"{ip} -> {socket.gethostbyaddr(ip)[0]}")
+            except Exception:
+                pass
+
+    th = threading.Thread(target=_do_ptr, daemon=True)
+    th.start()
+    th.join(timeout=4.0)
     out = [f"dns {host}: {', '.join(ips) or '(no record)'}"]
-    if rev:
-        out.append("ptr: " + "; ".join(rev))
+    rev_snapshot = list(rev)
+    if rev_snapshot:
+        out.append("ptr: " + "; ".join(rev_snapshot))
     return "\n".join(out)
 
 
@@ -250,19 +261,133 @@ def _tool_rdap(args, scope: Scope) -> str:
         return f"rdap {dom}: error {type(e).__name__}: {str(e)[:120]}"
 
 
+def _tool_fingerprint(args, scope: Scope) -> str:
+    from . import fingerprint
+    host = Scope._norm(args.get("host") or args.get("target") or "")
+    if not host or not scope.allows(host):
+        return f"[refused] '{host}' is out of scope."
+    ports = args.get("ports")
+    if isinstance(ports, str):
+        ports = [int(p) for p in re.findall(r"\d+", ports)]
+    try:
+        fp = fingerprint.fingerprint_host(host, ports or None)
+    except Exception as e:  # noqa: BLE001
+        return f"fingerprint {host}: error {type(e).__name__}: {str(e)[:120]}"
+    for ip in fp["ips"]:
+        scope.ips.add(ip)
+    return fingerprint.summarize(fp)
+
+
+def _tool_cvematch(args, scope: Scope) -> str:
+    from . import fingerprint, vulnmatch
+    product = (args.get("product") or "").strip()
+    version = (args.get("version") or "").strip()
+    if product:
+        prods = [{"product": product, "version": version,
+                  "evidence": "operator-specified", "confidence": 0.7}]
+    else:
+        host = Scope._norm(args.get("host") or args.get("target") or "")
+        if not host or not scope.allows(host):
+            return f"[refused] '{host}' is out of scope."
+        try:
+            fp = fingerprint.fingerprint_host(host)
+        except Exception as e:  # noqa: BLE001
+            return f"cvematch {host}: fingerprint error {type(e).__name__}: {str(e)[:120]}"
+        prods = fp["products"]
+        if not prods:
+            return f"cvematch {host}: no product/version fingerprinted — nothing to correlate."
+    try:
+        res = vulnmatch.correlate(prods, max_cves_per=4, max_products=4)
+    except Exception as e:  # noqa: BLE001
+        return f"cvematch: correlation error {type(e).__name__}: {str(e)[:120]}"
+    findings, errs = res["findings"], res["errors"]
+    if not findings:
+        if errs:   # a failed lookup is NOT 'no CVEs' — say so truthfully
+            return "cvematch: CVE lookup unavailable (not a clean result) — " + "; ".join(errs[:2])
+        return "cvematch: no candidate CVEs found via NVD/KEV."
+    lines = [f"cvematch: {len(findings)} candidate CVE(s) — version-based inference, UNPROVEN on this host:"]
+    for f in findings[:12]:
+        kev = " [CISA-KEV: exploited in the wild]" if f["known_exploited"] else ""
+        lines.append(f"  {f['cve_id']} {f['product']} {f['version']} sev={f['severity']} "
+                     f"cvss={f['cvss']}{kev}: {f['summary'][:130]}")
+    if errs:
+        lines.append(f"  [note] some lookups failed (results incomplete): {errs[0]}")
+    return "\n".join(lines)
+
+
+# ── remote-Kali-backed tools (registered only when the Kali box is live) ─────
+def _tool_nmap(args, scope: Scope) -> str:
+    from . import remote
+    host = Scope._norm(args.get("host") or args.get("target") or "")
+    if not host or not scope.allows(host):
+        return f"[refused] '{host}' is out of scope."
+    ports = args.get("ports")
+    extra = ["--top-ports", "200"]
+    if ports:
+        if isinstance(ports, (list, tuple)):
+            plist = ",".join(str(int(p)) for p in ports)
+        else:
+            plist = ",".join(re.findall(r"\d+", str(ports)))
+        if plist:
+            extra = ["-p", plist]
+    r = remote.run(["nmap", "-sV", "-Pn", "-T4"] + extra + [host], timeout=300)
+    if not r.ok and not r.output:
+        return f"nmap {host}: remote exec failed ({r.error or 'no output'})"
+    return f"nmap {host} (on kali):\n{r.output[:3000]}"
+
+
+def _tool_nuclei(args, scope: Scope) -> str:
+    from . import remote
+    url = (args.get("url") or args.get("target") or "").strip()
+    if url and "://" not in url:
+        url = "https://" + url
+    host = Scope._norm(url)
+    if not host or not scope.allows(host):
+        return f"[refused] '{host}' is out of scope."
+    sev = ",".join(s for s in re.split(r"[,\s]+", str(args.get("severity") or "medium,high,critical"))
+                   if s in ("info", "low", "medium", "high", "critical")) or "medium,high,critical"
+    r = remote.run(["nuclei", "-u", url, "-silent", "-nc", "-rl", "50",
+                    "-timeout", "5", "-severity", sev], timeout=300)
+    if not r.ok and not r.output:
+        return f"nuclei {url}: remote exec failed ({r.error or 'no output'})"
+    return f"nuclei {url} (on kali):\n{(r.output.strip() or '(no findings)')[:3000]}"
+
+
 TOOLS: dict[str, dict] = {
     "recon": {"fn": _tool_recon, "desc": "map a DOMAIN's subdomains + their IPs (CT logs + DNS). args: {domain}"},
     "dns":   {"fn": _tool_dns,   "desc": "resolve a HOST to A/AAAA + reverse PTR. args: {host}"},
     "http":  {"fn": _tool_http,  "desc": "HTTP GET a URL: status, title, server/tech headers. args: {url}"},
     "tls":   {"fn": _tool_tls,   "desc": "read a host's TLS certificate (CN/issuer/SAN/validity). args: {host, port?}"},
     "ports": {"fn": _tool_ports, "desc": "TCP connect-scan common ports on a HOST (active, non-destructive). args: {host, ports?}"},
-    "cve":   {"fn": _tool_cve,   "desc": "look up a CVE by id from NVD. args: {id}"},
+    "fingerprint": {"fn": _tool_fingerprint, "desc": "fingerprint a HOST's services → product/version from banners + HTTP headers. args: {host, ports?}"},
+    "cvematch": {"fn": _tool_cvematch, "desc": "correlate fingerprinted software with NVD + CISA KEV → candidate CVEs (inference, NOT proof). args: {host} or {product, version}"},
+    "cve":   {"fn": _tool_cve,   "desc": "look up a specific CVE by id from NVD. args: {id}"},
     "rdap":  {"fn": _tool_rdap,  "desc": "RDAP whois for a DOMAIN (registrar, dates, nameservers). args: {domain}"},
 }
 
+# Higher-fidelity tools that need a real toolset — added to the active set only
+# when the remote Kali backend is reachable + authenticated. Still non-destructive.
+_KALI_TOOLS: dict[str, dict] = {
+    "nmap":   {"fn": _tool_nmap,   "desc": "nmap -sV service/version scan on the remote KALI box (active, non-destructive). args: {host, ports?}"},
+    "nuclei": {"fn": _tool_nuclei, "desc": "nuclei templated vulnerability scan on the remote KALI box (non-destructive detection). args: {url, severity?}"},
+}
 
-def _system_prompt(scope: Scope) -> str:
-    cat = "\n".join(f"  - {n}: {t['desc']}" for n, t in TOOLS.items())
+
+def _active_tools() -> dict[str, dict]:
+    """Base Python-native tools, plus the Kali-backed ones when the box is live."""
+    active = dict(TOOLS)
+    try:
+        from . import remote
+        if remote.available():
+            active.update(_KALI_TOOLS)
+    except Exception:
+        pass
+    return active
+
+
+def _system_prompt(scope: Scope, tools: dict | None = None) -> str:
+    tools = tools or TOOLS
+    cat = "\n".join(f"  - {n}: {t['desc']}" for n, t in tools.items())
     return (
         "You are CYBERIANT operating AUTONOMOUSLY on the user's OWN or explicitly "
         "AUTHORIZED targets. You accomplish the GOAL by calling built-in tools and "
@@ -286,7 +411,10 @@ _TAG = re.compile(r"^(THOUGHT|ACTION|ARGS):\s*(.*)$", re.I | re.M)
 
 def _parse(text: str) -> dict:
     g = {m.group(1).upper(): m.group(2).strip() for m in _TAG.finditer(text or "")}
-    action = (g.get("ACTION") or "").strip().strip("`").split()[0].lower() if g.get("ACTION") else ""
+    # strip() then strip("`") can leave "" (e.g. ACTION line is just ```), so split
+    # defensively — never index [0] on a possibly-empty list.
+    _act_parts = (g.get("ACTION") or "").strip().strip("`").split()
+    action = _act_parts[0].lower() if _act_parts else ""
     raw_args = g.get("ARGS") or "{}"
     args: dict = {}
     try:
@@ -349,6 +477,22 @@ def _verify(goal: str, transcript: list[dict]) -> list[dict]:
         raw = json.loads(m.group(0))
     except Exception:
         return []
+    # Grounding backstops for the strongest status tiers (truthfulness constraint):
+    #  (a) anti-fabrication — 'validated'/'demonstrated' must be backed by tokens
+    #      that actually appear in the raw tool transcript.
+    #  (b) inference cap — a CVE association is proof ONLY if an ACTIVE check
+    #      (nuclei) confirmed it; a version→CVE correlation (cvematch/cve) is
+    #      inference and can never self-promote to 'validated'/'demonstrated'.
+    _stop = {"ports", "http", "https", "open", "this", "that", "with", "from", "tcp",
+             "the", "and", "server", "title", "host", "none", "port"}
+    tnorm = " ".join(" ".join(f"{t['action']} {t['result']}" for t in transcript).lower().split())
+    nuclei_norm = " ".join(" ".join(t["result"] for t in transcript
+                                    if t.get("action") == "nuclei").lower().split())
+
+    def _grounded(ev: str) -> bool:
+        toks = {t for t in re.findall(r"[a-z0-9][a-z0-9.:/_-]{3,}", (ev or "").lower()) if t not in _stop}
+        return bool(toks) and sum(1 for t in toks if t in tnorm) >= max(1, len(toks) // 3)
+
     findings = []
     for f in raw if isinstance(raw, list) else []:
         if not isinstance(f, dict) or not f.get("title"):
@@ -356,15 +500,22 @@ def _verify(goal: str, transcript: list[dict]) -> list[dict]:
         status = str(f.get("status", "discovered")).lower().strip()
         if status not in FINDING_STATUS:
             status = "suspected"
+        ev = str(f.get("evidence", ""))[:400]
         try:
             conf = max(0.0, min(1.0, float(f.get("confidence", 0.5))))
         except Exception:
             conf = 0.5
+        if status in ("validated", "demonstrated") and not _grounded(ev):
+            status = "suspected"                       # (a) unsupported strong claim → unproven
+        if status in ("validated", "demonstrated"):
+            cids = re.findall(r"CVE-\d{4}-\d{4,}", ev.upper())
+            if cids and not any(c.lower() in nuclei_norm for c in cids):
+                status = "suspected"                   # (b) CVE inference is not proof
         if status == "suspected":
             conf = min(conf, 0.6)   # unproven cannot read as high-confidence
         findings.append({
             "title": str(f.get("title"))[:160], "status": status, "confidence": round(conf, 2),
-            "evidence": str(f.get("evidence", ""))[:400], "impact": str(f.get("impact", ""))[:300],
+            "evidence": ev, "impact": str(f.get("impact", ""))[:300],
             "recommendation": str(f.get("recommendation", ""))[:300],
         })
     sev = {s: i for i, s in enumerate(FINDING_STATUS)}   # validated/demonstrated rank highest
@@ -377,6 +528,7 @@ def run(goal: str, targets: list[str], *, max_steps: int = 14, verify: bool = Tr
     'plan'(thought), 'action'(name,args), 'result'(text), 'done'(summary),
     'findings'(list), 'warn'(text)."""
     scope = Scope(targets)
+    active = _active_tools()
 
     def emit(kind, **kw):
         if on_event:
@@ -385,7 +537,9 @@ def run(goal: str, targets: list[str], *, max_steps: int = 14, verify: bool = Tr
             except Exception:
                 pass
 
-    system = _system_prompt(scope)
+    if set(active) - set(TOOLS):
+        emit("warn", text="remote Kali backend live — nmap/nuclei enabled")
+    system = _system_prompt(scope, active)
     history: list[str] = []
     transcript: list[dict] = []
     seen: dict[str, int] = {}
@@ -404,7 +558,7 @@ def run(goal: str, targets: list[str], *, max_steps: int = 14, verify: bool = Tr
             summary = plan["thought"] or "done."
             emit("done", summary=summary)
             break
-        if plan["action"] not in TOOLS:
+        if plan["action"] not in active:
             history.append(f"[step {step}] invalid action '{plan['action']}' — choose a listed tool.")
             continue
 
@@ -416,7 +570,7 @@ def run(goal: str, targets: list[str], *, max_steps: int = 14, verify: bool = Tr
 
         emit("action", step=step, name=plan["action"], args=plan["args"])
         try:
-            result = TOOLS[plan["action"]]["fn"](plan["args"], scope)
+            result = active[plan["action"]]["fn"](plan["args"], scope)
         except Exception as e:  # noqa: BLE001
             result = f"[tool error] {type(e).__name__}: {str(e)[:160]}"
         emit("result", step=step, name=plan["action"], text=result)

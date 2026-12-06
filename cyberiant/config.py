@@ -67,6 +67,23 @@ DEFAULTS: dict[str, Any] = {
         "per_source": 12,        # entries fetched per feed
         "enabled": [],           # [] = all registered sources; else a name allowlist
     },
+    "remote": {
+        # Remote execution backend — run externally-installed security tools on a
+        # remote Linux/Kali host (e.g. one reachable over Tailscale) when the local
+        # Windows host lacks them. SSH carries ONLY the tool + external-target argv;
+        # it NEVER transmits the brain's documents/knowledge (net.py's upload
+        # guarantee is preserved by construction — see remote.py). Host-specific
+        # values live in your local ~/.cyberiant/config.toml, never in the repo.
+        "kali": {
+            "enabled": False,         # master switch; set True once access is granted
+            "host": "",               # Tailscale IP or MagicDNS name of the Kali box
+            "user": "kali",           # SSH user
+            "port": 22,
+            "key": "",                # private-key path; "" → ~/.ssh/cyberiant_kali if present
+            "connect_timeout": 12,    # SSH connect timeout (s)
+            "exec_timeout": 300,      # default remote command timeout (s)
+        },
+    },
     "deepsearch": {
         "include_arxiv": True,   # also query arXiv cs.CR live during deepsearch
         "max_depth": 1,          # recursion depth for discovered sub-concepts (0 = no recursion)

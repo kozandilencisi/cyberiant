@@ -148,6 +148,21 @@ def linux_tools(distro: str | None) -> dict:
     return {ln.strip(): f"wsl:{distro}" for ln in text.splitlines() if ln.strip() in TOOL_CATALOG}
 
 
+def remote_kali() -> dict:
+    """Probe a configured remote Linux/Kali backend (over SSH). Fast + safe:
+    returns {configured, reachable, authenticated, user, host, uname, tools}
+    with tools={} unless the box is reachable and authenticated."""
+    try:
+        from . import remote
+    except Exception:
+        return {"configured": False, "reachable": False, "authenticated": False,
+                "user": "", "host": "", "uname": "", "tools": {}}
+    ch = remote.check()
+    tools = remote.which(list(TOOL_CATALOG)) if ch.get("authenticated") else {}
+    return {**{k: ch.get(k) for k in ("configured", "reachable", "authenticated",
+                                      "user", "host", "uname")}, "tools": tools}
+
+
 def detect() -> dict:
     h = host()
     distros = wsl_distros()
@@ -158,6 +173,9 @@ def detect() -> dict:
     probe_name = probe_distro["name"] if probe_distro else None
     win = windows_tools()
     lin = linux_tools(probe_name)
+    rem = remote_kali()
+    rtools = rem.get("tools", {})
+    rlabel = f"kali:{rem.get('host') or 'remote'}"
     tools = {}
     for name, (cat, how) in TOOL_CATALOG.items():
         where = []
@@ -165,15 +183,22 @@ def detect() -> dict:
             where.append("windows")
         if name in lin:
             where.append(lin[name])
+        if name in rtools:
+            where.append(rlabel)
         tools[name] = {"category": cat, "where": where, "install": how,
                        "available": bool(where)}
     docker = docker_running()
     return {"host": h, "wsl": distros, "usable_linux": usable, "kali": probe_name if (kali) else None,
-            "docker_running": docker, "tools": tools,
-            "best_env": _best_env(h, kali, usable, docker)}
+            "docker_running": docker, "remote_kali": rem, "tools": tools,
+            "best_env": _best_env(h, kali, usable, docker, rem)}
 
 
-def _best_env(h: dict, kali, usable: list, docker: bool) -> str:
+def _best_env(h: dict, kali, usable: list, docker: bool, rem: dict | None = None) -> str:
+    rem = rem or {}
+    # A reachable+authenticated remote Kali that actually has offensive tooling is
+    # the strongest backend — prefer it over local WSL/Docker.
+    if rem.get("authenticated") and rem.get("tools"):
+        return f"remote-kali:{rem.get('host') or 'remote'}"
     if kali:
         return f"kali-wsl:{kali['name']}"
     if usable:
@@ -185,22 +210,31 @@ def _best_env(h: dict, kali, usable: list, docker: bool) -> str:
 
 def recommendations(d: dict) -> list[str]:
     recs = []
-    if not d["kali"]:
+    rem = d.get("remote_kali", {}) or {}
+    if rem.get("authenticated"):
+        host_s = rem.get("host") or "remote"
+        ntools = len(rem.get("tools", {}))
+        recs.append(f"Remote Kali ready: {rem.get('user')}@{host_s} ({rem.get('uname') or 'linux'}), "
+                    f"{ntools} catalogue tool(s) detected — scans route there automatically.")
+    elif rem.get("reachable") and not rem.get("authenticated"):
+        recs.append(f"Remote Kali at {rem.get('host')} is reachable but not authenticated — "
+                    "authorize the CYBERIANT key (append it to ~/.ssh/authorized_keys on the box).")
+    elif not d["kali"] and not rem.get("configured"):
         if any(x["name"].lower() in ("docker-desktop",) for x in d["wsl"]):
-            recs.append("No Kali environment. Fastest path: `wsl --install -d kali-linux` "
-                        "(WSL2 is already present), then `sudo apt update && sudo apt install -y "
-                        "kali-linux-headless` for the core toolset.")
+            recs.append("No Kali environment. Options: (a) point CYBERIANT at a remote Kali over "
+                        "SSH/Tailscale (set remote.kali in config), or (b) `wsl --install -d kali-linux` "
+                        "then `sudo apt install -y kali-linux-headless`.")
         else:
-            recs.append("No Linux environment. Install WSL2 + Kali: `wsl --install` then "
-                        "`wsl --install -d kali-linux`.")
+            recs.append("No Linux environment. Options: a remote Kali over SSH (set remote.kali in "
+                        "config) or local WSL2 + Kali (`wsl --install` then `wsl --install -d kali-linux`).")
     missing_core = [t for t in ("nmap", "nuclei", "ffuf", "whatweb", "sqlmap")
                     if not d["tools"][t]["available"]]
     if missing_core:
-        recs.append("Core offensive tools missing: " + ", ".join(missing_core) +
-                    " — install them in Kali once it is set up.")
-    if not d["docker_running"]:
+        where = "on the Kali box" if rem.get("authenticated") else "in Kali once it is set up"
+        recs.append("Core offensive tools missing: " + ", ".join(missing_core) + f" — install them {where}.")
+    if not d["docker_running"] and not rem.get("authenticated"):
         recs.append("Docker daemon is not running — start Docker Desktop to use containerised "
                     "scanners (e.g. the official Kali image or OWASP ZAP).")
-    recs.append("CYBERIANT's Python-native engines (recon, auto) need NONE of the above and "
-                "work on bare Windows now; external tools extend coverage when present.")
+    recs.append("CYBERIANT's Python-native engines (recon, auto, fingerprint) need NONE of the above "
+                "and work on bare Windows now; external tools extend coverage when present.")
     return recs

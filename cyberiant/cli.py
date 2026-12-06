@@ -569,6 +569,139 @@ def env() -> None:
 
 
 @app.command()
+def kali(
+    set_host: str = typer.Option("", "--set-host", help="configure the Kali host (Tailscale IP or name) and enable it."),
+    set_user: str = typer.Option("", "--set-user", help="SSH user for the Kali box (default kali)."),
+    set_key: str = typer.Option("", "--set-key", help="private-key path (default ~/.ssh/cyberiant_kali)."),
+    recheck: bool = typer.Option(False, "--recheck", help="force a fresh reachability probe."),
+) -> None:
+    """Show (or configure) the remote Kali execution backend reached over SSH.
+
+    When configured + reachable, ops/auto run tools the Windows host lacks (nmap,
+    nuclei, …) ON the Kali box over SSH. SSH carries only the tool + target argv —
+    never your brain's data.
+    """
+    import os as _os
+    from . import remote
+    if set_host:
+        updates = {"remote.kali.host": set_host.strip(), "remote.kali.enabled": True}
+        if set_user.strip():
+            updates["remote.kali.user"] = set_user.strip()
+        if set_key.strip():
+            updates["remote.kali.key"] = set_key.strip()
+        config.set_values(updates)
+        remote.reset_cache()
+        console.print(f"[green]configured[/] remote Kali → "
+                      f"{updates.get('remote.kali.user', remote.cfg()['user'])}@{set_host.strip()} (enabled)")
+    if recheck:
+        remote.reset_cache()
+    c = remote.cfg()
+    if not remote.configured():
+        console.print("[yellow]remote Kali not configured.[/]")
+        console.print("[dim]set it with:  cyberiant kali --set-host <tailscale-ip-or-name> [--set-user kali][/]")
+        return
+    with console.status(f"probing {c['user']}@{c['host']} …"):
+        ch = remote.check(force=True)
+    t = Table(show_header=False, title="remote Kali backend")
+    t.add_row("Host", f"{c['user']}@{c['host']}:{c['port']}")
+    t.add_row("Reachable", "[green]yes[/]" if ch["reachable"] else "[red]no[/]")
+    t.add_row("Authenticated", "[green]yes[/]" if ch["authenticated"] else "[red]no[/]")
+    if ch.get("uname"):
+        t.add_row("System", escape(ch["uname"]))
+    if ch.get("user"):
+        t.add_row("Remote user", escape(ch["user"]))
+    if ch.get("error"):
+        t.add_row("Note", f"[yellow]{escape(ch['error'])}[/]")
+    console.print(t)
+    if ch["authenticated"]:
+        from . import capabilities as cap
+        with console.status("probing installed tools …"):
+            tset = remote.which(list(cap.TOOL_CATALOG))
+        if tset:
+            tt = Table("tool", "remote path", title=f"tools on {c['host']}")
+            for name, path in sorted(tset.items()):
+                tt.add_row(name, escape(path))
+            console.print(tt)
+            console.print(f"[green]{len(tset)} catalogue tool(s) available on Kali[/] — ops/auto route there automatically.")
+        else:
+            console.print("[yellow]authenticated, but none of the catalogue tools were found[/] — "
+                          "install e.g. `sudo apt install -y nmap nuclei ffuf whatweb`.")
+    elif ch["reachable"]:
+        pub = _os.path.join(_os.path.expanduser("~"), ".ssh", "cyberiant_kali.pub")
+        console.print("[yellow]Reachable but not authenticated.[/] Authorize CYBERIANT's key on the Kali box:")
+        if _os.path.exists(pub):
+            try:
+                keytext = open(pub, encoding="utf-8").read().strip()
+            except Exception:
+                keytext = ""
+            if keytext:
+                console.print(f'  mkdir -p ~/.ssh && echo "{keytext}" >> ~/.ssh/authorized_keys '
+                              '&& chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys', markup=False)
+        else:
+            console.print("  [dim]append ~/.ssh/cyberiant_kali.pub to ~/.ssh/authorized_keys on the box[/]")
+
+
+@app.command()
+def fingerprint(
+    host: str = typer.Argument(..., help="host / IP / URL to fingerprint (authorized targets only)."),
+    ports: str = typer.Option("", "--ports", "-p", help="comma-separated ports (default: common set)."),
+    cve: bool = typer.Option(False, "--cve", help="also correlate with NVD + CISA KEV (slower)."),
+    as_json: bool = typer.Option(False, "--json", help="emit raw JSON instead of tables."),
+) -> None:
+    """Fingerprint a host's services → product/version, and optionally candidate CVEs.
+
+    Light + active (service banner + HTTP header reads only). Candidate CVEs are
+    version-based inference (status 'suspected'), never proof. Run only on systems
+    you own or are authorized to test.
+    """
+    import json as _json
+    import re as _re
+    from . import fingerprint as fp
+    plist = [int(x) for x in _re.findall(r"\d+", ports)] if ports else None
+    with console.status(f"fingerprinting {host} …"):
+        data = fp.fingerprint_host(host, plist)
+    if as_json:
+        if cve:
+            from . import vulnmatch
+            data["cve_candidates"] = vulnmatch.correlate(data["products"])  # {findings, errors}
+        console.print_json(_json.dumps(data))
+        raise typer.Exit(0)
+    if not data["services"]:
+        console.print(f"[yellow]no open services fingerprinted on[/] {escape(data['host'])} "
+                      f"({', '.join(data['ips']) or 'no A/AAAA'})")
+        raise typer.Exit(0)
+    t = Table("port", "service", "product / version", "evidence", title=f"{data['host']} — fingerprint")
+    for s in data["services"]:
+        prods = "; ".join(f"{p['product']} {p['version']}".strip() for p in s["products"]) or \
+            (s.get("banner") or (f"HTTP {s.get('http', {}).get('status')}" if "http" in s else "(open)"))
+        ev = s["products"][0]["evidence"] if s["products"] else (s.get("banner", "") or "")
+        t.add_row(str(s["port"]), s["service"], escape(prods[:48]), escape((ev or "")[:48]))
+    console.print(t)
+    console.print(f"[dim]{', '.join(data['ips']) or 'no A/AAAA'} · {len(data['services'])} open service(s) · "
+                  f"{len(data['products'])} product(s) identified[/]")
+    if cve:
+        from . import vulnmatch
+        with console.status("correlating with NVD + CISA KEV …"):
+            res = vulnmatch.correlate(data["products"])
+        findings, errs = res["findings"], res["errors"]
+        for e in errs[:3]:
+            console.print(f"[yellow]lookup warning:[/] {escape(e)}")
+        if not findings:
+            console.print("[yellow]CVE lookup unavailable — results incomplete.[/]" if errs
+                          else "[dim]no candidate CVEs found via NVD/KEV.[/]")
+            return
+        ct = Table("CVE", "product", "sev", "CVSS", "KEV", "summary",
+                   title="candidate CVEs — version-based inference, NOT proof")
+        for f in findings[:20]:
+            ct.add_row(f["cve_id"], escape(f"{f['product']} {f['version']}".strip()),
+                       str(f["severity"] or "?"), str(f["cvss"] or "?"),
+                       "[red]yes[/]" if f["known_exploited"] else "",
+                       escape((f["summary"] or "")[:60]))
+        console.print(ct)
+        console.print("[dim]status 'suspected' — verify version applicability on the target before acting.[/]")
+
+
+@app.command()
 def investigate(
     objective: str = typer.Argument(...),
     target: str = typer.Option("", "--target"),

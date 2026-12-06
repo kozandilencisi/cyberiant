@@ -156,6 +156,8 @@ def _print_help() -> None:
 
     tools = _help_group("TOOLS & BRAIN")
     tools.add_row("/env", "detect OS / Kali / Docker + which security tools exist")
+    tools.add_row("/kali", "remote Kali backend: status · --set-host · installed tools")
+    tools.add_row("/fingerprint <h>", "fingerprint a host → product/version (+ --cve)")
     tools.add_row("/status", "brain + model status")
     tools.add_row("/dashboard", "live metrics")
     tools.add_row("/payloads", "list payload techniques")
@@ -430,6 +432,16 @@ def run() -> None:
                     _cyb("auto", arg)
                 else:
                     mode = "auto"; console.print(f"[dim]mode -> auto: {MODES['auto'][0]}[/]")
+                continue
+            if cmd == "fingerprint":
+                if arg:
+                    _cyb("fingerprint", *arg.split())
+                else:
+                    console.print("[yellow]usage: /fingerprint <host> [--cve] [--ports 80,443][/]")
+                continue
+            if cmd == "kali":
+                # '/kali' shows backend status; '/kali --set-host ...' configures it.
+                _cyb("kali", *arg.split())
                 continue
             if cmd in MODES:
                 mode = cmd; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]"); continue
