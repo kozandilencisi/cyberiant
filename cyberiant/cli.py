@@ -513,6 +513,39 @@ def auto(
 
 
 @app.command()
+def env() -> None:
+    """Detect the execution environment + available security tools (spec §1)."""
+    from . import capabilities as cap
+    d = cap.detect()
+    h = d["host"]
+    console.print("[bold bright_cyan]:: ENVIRONMENT ::[/]")
+    console.print(f"  host   : {escape(h['platform'])}")
+    console.print(f"           {h['cpu']} cores · {h['ram_gb']} GB RAM · admin={h['admin']}")
+    console.print(f"  best   : [cyan]{escape(d['best_env'])}[/]  [dim](where CYBERIANT will prefer to run tools)[/]")
+    if d["wsl"]:
+        wt = Table("WSL distro", "state", "ver", "kali", title="WSL")
+        for w in d["wsl"]:
+            wt.add_row(escape(w["name"]), w["state"], w["version"], "yes" if w["kali"] else "")
+        console.print(wt)
+    else:
+        console.print("  wsl    : none")
+    console.print(f"  docker : {'running' if d['docker_running'] else 'not running'}")
+
+    t = Table("tool", "category", "available", "where / how to get", title="security tools")
+    for name, info in d["tools"].items():
+        if info["available"]:
+            t.add_row(name, info["category"], "[green]yes[/]", ", ".join(info["where"]))
+        else:
+            t.add_row(name, info["category"], "[red]no[/]", f"[dim]{escape(info['install'])}[/]")
+    console.print(t)
+    avail = sum(1 for i in d["tools"].values() if i["available"])
+    console.print(f"[dim]{avail}/{len(d['tools'])} catalogue tools available[/]")
+    console.print("\n[bold]recommendations[/]")
+    for r in cap.recommendations(d):
+        console.print(f"  • {escape(r)}")
+
+
+@app.command()
 def investigate(
     objective: str = typer.Argument(...),
     target: str = typer.Option("", "--target"),

@@ -155,6 +155,7 @@ def _print_help() -> None:
     ctrl.add_row("/reconnect", "re-check & start the model engine + Ollama")
 
     tools = _help_group("TOOLS & BRAIN")
+    tools.add_row("/env", "detect OS / Kali / Docker + which security tools exist")
     tools.add_row("/status", "brain + model status")
     tools.add_row("/dashboard", "live metrics")
     tools.add_row("/payloads", "list payload techniques")
@@ -447,7 +448,7 @@ def run() -> None:
                 except FileNotFoundError:
                     console.print("[red]hermes not found on PATH.[/]")
                 console.print("[cyan]...back in CYBERIANT.[/]"); continue
-            if cmd in ("dashboard", "status"):
+            if cmd in ("dashboard", "status", "env"):
                 _cyb(cmd); continue
             if cmd == "effort":
                 if arg: _cyb("effort", *arg.split())
