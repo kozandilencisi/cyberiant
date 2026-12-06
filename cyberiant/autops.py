@@ -304,9 +304,78 @@ def _parse(text: str) -> dict:
             "done": action in ("done", "finish", "stop", "")}
 
 
-def run(goal: str, targets: list[str], *, max_steps: int = 14, on_event=None) -> dict:
+# ── independent verification analyst (spec §7 / §C / §11) ───────────────────
+FINDING_STATUS = ("discovered", "identified", "suspected", "validated", "demonstrated")
+
+SYSTEM_VERIFY = (
+    "You are CYBERIANT's INDEPENDENT VERIFICATION ANALYST. A separate discovery "
+    "agent ran reconnaissance and scans against an AUTHORIZED target; its raw tool "
+    "OUTPUT is below. Your job is to CHALLENGE that output and produce an "
+    "evidence-bound findings list — never to trust it on faith.\n"
+    "RULES:\n"
+    "1. Every finding MUST quote the exact evidence line(s) from OUTPUT that support "
+    "it. If no line in OUTPUT supports it, DO NOT emit that finding.\n"
+    "2. NEVER invent ports, versions, CVEs, hosts, or results that are not in OUTPUT.\n"
+    "3. 'status' is exactly one of: discovered (an asset/host/IP was observed), "
+    "identified (a service or software was identified), suspected (a weakness is "
+    "plausible but UNPROVEN by this OUTPUT), validated (the OUTPUT itself proves the "
+    "issue). Never use 'validated' or 'demonstrated' without proof present in OUTPUT.\n"
+    "4. 'confidence' is 0.0-1.0 and must reflect how directly the evidence supports "
+    "the claim; a 'suspected' item must stay low.\n"
+    "Respond with ONLY a JSON array and no other text:\n"
+    '[{"title":"..","status":"..","confidence":0.0,"evidence":"..","impact":"..",'
+    '"recommendation":".."}]'
+)
+
+
+def _verify(goal: str, transcript: list[dict]) -> list[dict]:
+    """Adversarial second pass: turn raw tool output into evidence-bound,
+    confidence-scored findings. Returns [] rather than ever fabricating."""
+    if not transcript:
+        return []
+    evidence = "\n\n".join(f"$ {t['action']} {json.dumps(t['args'])}\n{t['result']}"
+                           for t in transcript)[:9000]
+    try:
+        out = llm.chat([{"role": "system", "content": SYSTEM_VERIFY},
+                        {"role": "user", "content":
+                         f"GOAL: {goal}\n\nOUTPUT:\n{evidence}\n\nEmit the findings JSON array now."}],
+                       max_tokens=1300)
+    except Exception:
+        return []
+    m = re.search(r"\[.*\]", out.get("content") or "", re.S)
+    if not m:
+        return []
+    try:
+        raw = json.loads(m.group(0))
+    except Exception:
+        return []
+    findings = []
+    for f in raw if isinstance(raw, list) else []:
+        if not isinstance(f, dict) or not f.get("title"):
+            continue
+        status = str(f.get("status", "discovered")).lower().strip()
+        if status not in FINDING_STATUS:
+            status = "suspected"
+        try:
+            conf = max(0.0, min(1.0, float(f.get("confidence", 0.5))))
+        except Exception:
+            conf = 0.5
+        if status == "suspected":
+            conf = min(conf, 0.6)   # unproven cannot read as high-confidence
+        findings.append({
+            "title": str(f.get("title"))[:160], "status": status, "confidence": round(conf, 2),
+            "evidence": str(f.get("evidence", ""))[:400], "impact": str(f.get("impact", ""))[:300],
+            "recommendation": str(f.get("recommendation", ""))[:300],
+        })
+    sev = {s: i for i, s in enumerate(FINDING_STATUS)}   # validated/demonstrated rank highest
+    findings.sort(key=lambda x: (sev.get(x["status"], 0), x["confidence"]), reverse=True)
+    return findings
+
+
+def run(goal: str, targets: list[str], *, max_steps: int = 14, verify: bool = True, on_event=None) -> dict:
     """Drive the autonomous loop. on_event(kind, payload) streams progress:
-    'plan'(thought), 'action'(name,args), 'result'(text), 'done'(summary), 'warn'(text)."""
+    'plan'(thought), 'action'(name,args), 'result'(text), 'done'(summary),
+    'findings'(list), 'warn'(text)."""
     scope = Scope(targets)
 
     def emit(kind, **kw):
@@ -366,5 +435,10 @@ def run(goal: str, targets: list[str], *, max_steps: int = 14, on_event=None) ->
             summary = "(step budget reached)"
         emit("done", summary=summary)
 
+    findings = _verify(goal, transcript) if verify else []
+    if findings:
+        emit("findings", findings=findings)
+
     return {"goal": goal, "scope": scope.describe(), "steps": transcript,
-            "summary": summary, "ips": sorted(scope.ips), "hosts": sorted(scope.hosts)}
+            "summary": summary, "findings": findings,
+            "ips": sorted(scope.ips), "hosts": sorted(scope.hosts)}

@@ -508,8 +508,31 @@ def auto(
             console.print(escape(p.get("summary") or "(no summary)"), markup=False)
 
     res = autops.run(goal, scope_items, max_steps=steps, on_event=ev)
+
+    findings = res.get("findings") or []
+    if findings:
+        colour = {"validated": "bold red", "demonstrated": "bold red", "suspected": "yellow",
+                  "identified": "cyan", "discovered": "dim"}
+        ft = Table("status", "conf", "finding", title="findings (independently verified)")
+        for f in findings:
+            ft.add_row(f"[{colour.get(f['status'], 'white')}]{f['status']}[/]",
+                       f"{f['confidence']:.2f}", escape(f["title"]))
+        console.print()
+        console.print(ft)
+        for f in findings:
+            if f["status"] in ("validated", "demonstrated", "suspected"):
+                console.print(f"\n[bold]{escape(f['title'])}[/]  [dim]({f['status']}, conf {f['confidence']:.2f})[/]")
+                if f["evidence"]:
+                    console.print(f"  evidence: {escape(f['evidence'])}", markup=False)
+                if f["impact"]:
+                    console.print(f"  impact: {escape(f['impact'])}", markup=False)
+                if f["recommendation"]:
+                    console.print(f"  fix: {escape(f['recommendation'])}", markup=False)
+    else:
+        console.print("\n[dim]no evidence-bound findings produced[/]")
+
     console.print(f"\n[dim]{len(res['steps'])} actions · {len(res['hosts'])} hosts · "
-                  f"{len(res['ips'])} IPs in scope[/]")
+                  f"{len(res['ips'])} IPs in scope · {len(findings)} findings[/]")
 
 
 @app.command()
