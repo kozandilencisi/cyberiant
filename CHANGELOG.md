@@ -3,7 +3,44 @@
 All notable changes to CYBERIANT are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
-## [1.0.3] — 2026-12-06
+## [1.0.4] — 2026-12-06
+
+### Added
+- **Remote Kali execution backend** (`remote.py`, `config.py`, `capabilities.py`,
+  `ops.py`, `autops.py`, `cli.py`, `console.py`). CYBERIANT can now run the
+  offensive toolset (nmap, nuclei, …) on a remote Linux/Kali host over SSH when
+  the Windows machine it runs on lacks them — so "Kali-first" becomes real
+  without installing anything on Windows. Configure with `cyberiant kali
+  --set-host <ip> [--set-user <u>] [--set-key <path>]`; `cyberiant kali` prints
+  status and the one-line authorize command, `--recheck` re-probes. The backend
+  degrades gracefully: an unreachable or unauthorized box never breaks a scan,
+  it just falls back to the Python-native engines. **Egress guarantee is
+  preserved by construction** — the SSH transport only ever transmits an
+  explicit tool argv (tool name + external-target arguments the caller built);
+  it never reads the brain, knowledge, or any local document, and offers no
+  file-upload/scp path. Scope stays default-deny and destructive tools stay
+  gated. `capabilities`/`autops` auto-detect the remote backend and prefer it
+  for nmap/nuclei only when the host is reachable and authenticated.
+- **`fingerprint` — non-fabricating service/tech fingerprinting** (`fingerprint.py`,
+  `cli.py`, `console.py`). `cyberiant fingerprint <host> [--ports ...] [--cve]`
+  grabs TCP banners and HTTP server/header signals and extracts concrete
+  product+version pairs from a conservative rule table (never guesses a version
+  it did not observe). `/fingerprint` in the console. With `--cve` it correlates
+  to live advisories (see below).
+- **Version/CPE-aware CVE + CISA KEV correlation** (`vulnmatch.py`). Correlates
+  fingerprinted `product version` pairs against the NVD, preferring a precise
+  CPE version-range match (`virtualMatchString`) over a noisy keyword search,
+  and cross-references the CISA Known-Exploited-Vulnerabilities catalog so
+  actively-exploited issues rank first. Findings carry a `match` tag (`cpe` vs
+  `kw`), a version hint, and a confidence score; status is always `suspected`
+  (correlation is not confirmation). NVD/KEV lookup failures are surfaced, not
+  silently swallowed. Egress-safe: all lookups are read-only `GET`s.
+
+### Changed
+- `autops` truthfulness backstops tightened: `validated`/`demonstrated` require
+  transcript grounding, and a CVE claim requires nuclei confirmation before it
+  can be inferred.
+
 
 ### Added
 - **`recon` — native passive subdomain + IP mapping** (`recon.py`, `cli.py`,
