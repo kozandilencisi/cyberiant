@@ -121,6 +121,7 @@ def _grad(lines, stops=NEON_STOPS) -> Text:
 MODES = {
     "ask":        ("Answer a security question from the brain (RAG + citations).", "ask"),
     "agent":      ("Operator: plan + run commands with your approval.", "agent"),
+    "auto":       ("Autonomous operator: picks + runs recon/scan tools to reach a goal.", "auto"),
     "recon":      ("Passively map a domain's subdomains + IPs (crt.sh + DNS).", "recon"),
     "deepsearch": ("Multi-source research into a topic; saved to memory.", "deepsearch"),
     "search":     ("Fast retrieval over the brain.", "search"),
@@ -140,6 +141,7 @@ def _print_help() -> None:
     modes = _help_group("MODES  ·  just type to run it in the current mode")
     modes.add_row("/ask", "security Q&A from the brain (model + cited knowledge)")
     modes.add_row("/agent", "operator — proposes commands, runs on your approval")
+    modes.add_row("/auto", "autonomous operator — runs recon/scan tools itself, no approval")
     modes.add_row("/recon", "map a domain: subdomains + IPs (crt.sh + DNS) — it DOES it")
     modes.add_row("/deepsearch", "multi-source research, saved to memory")
     modes.add_row("/search", "fast keyword + vector retrieval over the brain")
@@ -420,6 +422,13 @@ def run() -> None:
                     _cyb("recon", *arg.split())
                 else:
                     mode = "recon"; console.print(f"[dim]mode -> recon: {MODES['recon'][0]}[/]")
+                continue
+            if cmd == "auto":
+                # '/auto <goal>' runs the autonomous operator now; bare '/auto' switches mode.
+                if arg:
+                    _cyb("auto", arg)
+                else:
+                    mode = "auto"; console.print(f"[dim]mode -> auto: {MODES['auto'][0]}[/]")
                 continue
             if cmd in MODES:
                 mode = cmd; console.print(f"[dim]mode -> {mode}: {MODES[mode][0]}[/]"); continue

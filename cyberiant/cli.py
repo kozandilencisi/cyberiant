@@ -456,6 +456,63 @@ def recon(
 
 
 @app.command()
+def auto(
+    goal: str = typer.Argument(..., help="what to accomplish, e.g. 'map and fingerprint example.com'"),
+    target: list[str] = typer.Option(None, "--target", "-t",
+                                     help="authorized scope: domain/host/IP/CIDR (repeatable or comma-separated)."),
+    steps: int = typer.Option(14, "--steps", help="max autonomous steps."),
+    yes: bool = typer.Option(False, "--yes", help="skip the one-time authorization confirmation."),
+) -> None:
+    """Autonomous operator — the model PICKS and RUNS built-in recon/scan tools to reach a goal.
+
+    Active but non-destructive (recon, DNS, HTTP, TLS, TCP port scan, CVE, RDAP), confined to the
+    authorized scope. No per-step approval. Use ONLY on systems you own or are authorized to test.
+    """
+    import json as _json
+    import re as _re
+    from . import autops
+    scope_items: list[str] = []
+    for t in (target or []):
+        scope_items += [s.strip() for s in t.split(",") if s.strip()]
+    if not scope_items:
+        scope_items = _re.findall(r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9-]+(?:\.[a-z0-9-]+)+)\b", goal.lower())[:4]
+    if not scope_items:
+        console.print("[red]no target in scope[/] — pass --target <domain|host|IP|CIDR>.")
+        raise typer.Exit(1)
+
+    ok, label = llm.health()
+    if not ok:
+        console.print(f"[red]chat backend unreachable:[/] {label} — start the engine (Start CYBERIANT.bat).")
+        raise typer.Exit(1)
+
+    console.print(f"[bold bright_cyan]:: AUTONOMOUS OPERATOR ::[/]  goal: {escape(goal)}")
+    console.print(f"[dim]authorized scope:[/] [cyan]{', '.join(scope_items)}[/]")
+    console.print("[yellow]Active, NON-DESTRUCTIVE recon + port scanning will run with NO per-step approval.[/]")
+    if not yes:
+        if not typer.confirm("Confirm you OWN or are AUTHORIZED to actively test this scope?", default=False):
+            console.print("[dim]aborted — authorization not confirmed.[/]")
+            raise typer.Exit(1)
+    db.init_db()
+
+    def ev(kind: str, p: dict) -> None:
+        if kind == "plan":
+            th = p.get("thought") or ""
+            if th:
+                console.print(f"[dim]#{p.get('step')} ·[/] {escape(th)}")
+        elif kind == "action":
+            console.print(f"[bold cyan]  → {p.get('name')}[/] [dim]{escape(_json.dumps(p.get('args', {})))}[/]")
+        elif kind == "result":
+            console.print(escape(p.get("text") or ""), markup=False)
+        elif kind == "done":
+            console.print(f"\n[bold green]■ FINDINGS[/]")
+            console.print(escape(p.get("summary") or "(no summary)"), markup=False)
+
+    res = autops.run(goal, scope_items, max_steps=steps, on_event=ev)
+    console.print(f"\n[dim]{len(res['steps'])} actions · {len(res['hosts'])} hosts · "
+                  f"{len(res['ips'])} IPs in scope[/]")
+
+
+@app.command()
 def investigate(
     objective: str = typer.Argument(...),
     target: str = typer.Option("", "--target"),
