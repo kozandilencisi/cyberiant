@@ -5,7 +5,7 @@ knowledge graph) persists independently of any model or conversation. Fully
 local: no cloud database, no external AI API.
 """
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 # Install the network egress guard before anything can make an outbound request.
 # Policy (enforced, not incidental): the internet is read-only (GET/HEAD, never a

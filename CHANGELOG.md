@@ -3,6 +3,21 @@
 All notable changes to CYBERIANT are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## [1.0.3] — 2026-12-06
+
+### Added
+- **`recon` — native passive subdomain + IP mapping** (`recon.py`, `cli.py`,
+  `console.py`). CYBERIANT now *performs* reconnaissance instead of only
+  describing it. `cyberiant recon <domain>` discovers subdomains from
+  Certificate Transparency logs (crt.sh, with backoff on rate limiting and a
+  certspotter fallback) and resolves each to its A/AAAA addresses via the stdlib
+  resolver, grouping hosts by shared IP to surface infrastructure clustering.
+  Also available in the console as a `recon` mode and a `/recon <domain>`
+  shortcut, with `--no-resolve`, `--limit`, `--json`, and `--save` (store
+  findings in the brain). OSINT only — public CT + DNS data; egress-safe (CT
+  lookups are read-only `GET`s and DNS is not HTTP), so the "documents never
+  leave the machine" guarantee is unchanged.
+
 ## [1.0.2] — 2026-12-05
 
 ### Fixed
@@ -109,6 +124,7 @@ First public release.
 - No credentials stored; optional API tokens are read from the environment at
   call time and never written to disk or logged.
 
+[1.0.3]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.3
 [1.0.2]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.2
 [1.0.1]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.1
 [1.0.0]: https://github.com/kozandilencisi/cyberiant/releases/tag/v1.0.0
