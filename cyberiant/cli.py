@@ -690,15 +690,19 @@ def fingerprint(
             console.print("[yellow]CVE lookup unavailable — results incomplete.[/]" if errs
                           else "[dim]no candidate CVEs found via NVD/KEV.[/]")
             return
-        ct = Table("CVE", "product", "sev", "CVSS", "KEV", "summary",
+        ct = Table("CVE", "product", "sev", "CVSS", "KEV", "match", "summary",
                    title="candidate CVEs — version-based inference, NOT proof")
         for f in findings[:20]:
+            mt = f.get("match", "keyword")
             ct.add_row(f["cve_id"], escape(f"{f['product']} {f['version']}".strip()),
                        str(f["severity"] or "?"), str(f["cvss"] or "?"),
                        "[red]yes[/]" if f["known_exploited"] else "",
-                       escape((f["summary"] or "")[:60]))
+                       "[green]cpe[/]" if mt == "cpe" else "[dim]kw[/]",
+                       escape((f["summary"] or "")[:52]))
         console.print(ct)
-        console.print("[dim]status 'suspected' — verify version applicability on the target before acting.[/]")
+        n_cpe = sum(1 for f in findings if f.get("match") == "cpe")
+        console.print(f"[dim]{n_cpe} via CPE version-range match, {len(findings) - n_cpe} via keyword; "
+                      "status 'suspected' — verify applicability on the target before acting.[/]")
 
 
 @app.command()

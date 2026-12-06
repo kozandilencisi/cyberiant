@@ -308,7 +308,8 @@ def _tool_cvematch(args, scope: Scope) -> str:
     lines = [f"cvematch: {len(findings)} candidate CVE(s) — version-based inference, UNPROVEN on this host:"]
     for f in findings[:12]:
         kev = " [CISA-KEV: exploited in the wild]" if f["known_exploited"] else ""
-        lines.append(f"  {f['cve_id']} {f['product']} {f['version']} sev={f['severity']} "
+        mk = " (cpe)" if f.get("match") == "cpe" else ""
+        lines.append(f"  {f['cve_id']}{mk} {f['product']} {f['version']} sev={f['severity']} "
                      f"cvss={f['cvss']}{kev}: {f['summary'][:130]}")
     if errs:
         lines.append(f"  [note] some lookups failed (results incomplete): {errs[0]}")

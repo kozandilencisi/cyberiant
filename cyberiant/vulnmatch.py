@@ -40,6 +40,36 @@ class LookupUnavailable(RuntimeError):
     callers never present a failed lookup as an authoritative 'no known CVEs'."""
 
 
+# fingerprint.py product label (lowercased) → NVD CPE (vendor, product). When a
+# product is here and a version is known, we query NVD by CPE so its own version-
+# range logic filters out CVEs that don't apply to the observed version — far more
+# precise than a keyword search. Unknown products fall back to keyword search.
+PRODUCT_CPE: dict[str, tuple[str, str]] = {
+    "openssh":        ("openbsd", "openssh"),
+    "apache httpd":   ("apache", "http_server"),
+    "nginx":          ("nginx", "nginx"),
+    "php":            ("php", "php"),
+    "openssl":        ("openssl", "openssl"),
+    "microsoft iis":  ("microsoft", "internet_information_services"),
+    "apache tomcat":  ("apache", "tomcat"),
+    "mysql":          ("oracle", "mysql"),
+    "wordpress":      ("wordpress", "wordpress"),
+    "drupal":         ("drupal", "drupal"),
+    "exim":           ("exim", "exim"),
+    "postfix":        ("postfix", "postfix"),
+    "proftpd":        ("proftpd", "proftpd"),
+    "jetty":          ("eclipse", "jetty"),
+    "redis":          ("redis", "redis"),
+}
+
+
+def _cpe_version(version: str) -> str:
+    """Numeric core of a version for a CPE query: '6.6.1p1' → '6.6.1'. NVD matches
+    the portable-patch suffix via its range logic, so the core is what we pin."""
+    m = re.match(r"\d+(?:\.\d+){0,3}", (version or "").strip())
+    return m.group(0) if m else ""
+
+
 # ── CISA KEV catalogue (authoritative "exploited in the wild") ───────────────
 def kev_catalog(*, timeout: float = 45.0) -> list[dict]:
     """Return the KEV vulnerability list (cache-first, daily refresh)."""
@@ -111,6 +141,37 @@ def search_nvd_keyword(keyword: str, *, max_items: int = 8, timeout: float = 45.
         raise LookupUnavailable(f"NVD keyword search failed for {kw!r}: {type(e).__name__}") from e
 
 
+def search_nvd_cpe(vendor: str, product: str, version: str, *, max_items: int = 10,
+                   timeout: float = 45.0, use_cache: bool = True) -> list[dict]:
+    """Version-aware NVD search via a CPE virtualMatchString. NVD applies its own
+    version-range logic, so this returns ONLY CVEs whose affected range includes
+    `version` — no ancient/unrelated CVEs. Returns [] on a genuine no-match;
+    raises LookupUnavailable on a network/API failure."""
+    vcore = _cpe_version(version)
+    if not vcore:
+        return []
+    cpe = f"cpe:2.3:a:{vendor}:{product}:{vcore}:*:*:*:*:*:*:*"
+    cache = INTEL_CACHE / f"nvd_cpe_{_slug(f'{vendor}_{product}_{vcore}')}.json"
+    if use_cache and cache.exists():
+        try:
+            obj = json.loads(cache.read_text(encoding="utf-8", errors="replace"))
+            if (time.time() - obj.get("_at", 0)) < _NVD_TTL:
+                return parse_all({"data": obj.get("data", {})})[:max_items]
+        except Exception:
+            pass
+    params = {"virtualMatchString": cpe, "resultsPerPage": min(max(max_items, 1), 50)}
+    try:
+        r = httpx.get(NVD_API, params=params, timeout=timeout, headers=_UA)
+        r.raise_for_status()
+        data = r.json()
+        INTEL_CACHE.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"_at": time.time(), "data": data}, ensure_ascii=False),
+                         encoding="utf-8")
+        return parse_all({"data": data})[:max_items]
+    except Exception as e:  # noqa: BLE001
+        raise LookupUnavailable(f"NVD CPE search failed for {cpe}: {type(e).__name__}") from e
+
+
 def _version_hint(cve: dict, version: str) -> bool:
     """Best-effort: does the CVE's affected-version text mention this version?
     A positive is a weak signal (not a real range check); a negative means
@@ -166,8 +227,17 @@ def correlate(products: list[dict], *, max_cves_per: int = 5, max_products: int 
         product, version = p["product"], p.get("version", "")
         if i:
             time.sleep(space_s)  # be polite to NVD's keyless rate limit
+        cpe = PRODUCT_CPE.get(product.strip().lower())
         try:
-            cves = search_nvd_keyword(product, max_items=max_cves_per * 3)
+            if cpe and _cpe_version(version):
+                # Precise path: NVD version-range-filters by CPE, so unrelated/old
+                # CVEs for other versions never come back. [] here means a genuine
+                # 'no applicable CVE', NOT noise.
+                cves = search_nvd_cpe(cpe[0], cpe[1], version, max_items=max_cves_per * 3)
+                match = "cpe"
+            else:
+                cves = search_nvd_keyword(product, max_items=max_cves_per * 3)
+                match = "keyword"
         except LookupUnavailable as e:
             errors.append(str(e))
             continue
@@ -175,29 +245,33 @@ def correlate(products: list[dict], *, max_cves_per: int = 5, max_products: int 
         for c in cves:
             cid = (c.get("cve_id") or "").upper()
             in_kev = cid in kev
-            hint = _version_hint(c, version)
+            # a CPE result is already a real version-range match; keyword results
+            # fall back to the bounded text heuristic.
+            hint = True if match == "cpe" else _version_hint(c, version)
             try:
                 score = float(c.get("cvss") or 0)
             except Exception:
                 score = 0.0
-            # rank: KEV first, then version-hinted, then CVSS
             ranked.append((in_kev, hint, score, c))
         ranked.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
         for in_kev, hint, score, c in ranked[:max_cves_per]:
             cid = (c.get("cve_id") or "").upper()
             krow = kev.get(cid, {})
             conf = 0.35
-            if hint:
-                conf += 0.2
+            if match == "cpe":
+                conf += 0.30          # version-range match is strong grounding
+            elif hint:
+                conf += 0.20
             if in_kev:
                 conf += 0.25
-            conf = round(min(conf, 0.8), 2)   # never high — this is inference, not proof
+            cap = 0.85 if match == "cpe" else 0.8
+            conf = round(min(conf, cap), 2)   # still 'suspected' — never proof of exploitability
             findings.append({
                 "product": product, "version": version, "cve_id": cid,
                 "cvss": c.get("cvss"), "severity": c.get("severity"),
                 "known_exploited": in_kev,
                 "known_ransomware": (krow.get("knownRansomwareCampaignUse", "").lower() == "known"),
-                "version_hint": hint,
+                "version_hint": hint, "match": match,
                 "summary": (c.get("description") or "")[:260],
                 "evidence": p.get("evidence", ""),
                 "status": "suspected",     # version-based inference — unproven on this host
@@ -205,7 +279,7 @@ def correlate(products: list[dict], *, max_cves_per: int = 5, max_products: int 
                 "refs": (c.get("refs") or "").split(";")[0].strip(),
             })
     sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, None: 0, "": 0}
-    findings.sort(key=lambda f: (f["known_exploited"], f["version_hint"],
+    findings.sort(key=lambda f: (f["known_exploited"], f.get("match") == "cpe", f["version_hint"],
                                  sev_rank.get((f["severity"] or "").upper(), 0),
                                  f["confidence"]), reverse=True)
     return {"findings": findings, "errors": errors}
